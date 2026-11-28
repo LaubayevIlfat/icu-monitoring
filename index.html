@@ -840,7 +840,7 @@ const deidentify = (() => {
   };
 })();
 const docKind = f => { const s = f || "", k = new Set();
-  if (/\.docx\b/i.test(s)) k.add("Word"); if (/\.pdf\b/i.test(s)) k.add("PDF"); if (/\.(md|markdown)\b/i.test(s)) k.add("Markdown"); if (/\.(html?|xhtml)\b/i.test(s)) k.add("HTML"); if (/\.txt\b/i.test(s)) k.add("текст");
+  if (/\.docx\b/i.test(s)) k.add("Word"); if (/\.pdf\b/i.test(s)) k.add("PDF"); if (/\.(md|markdown)\b/i.test(s)) k.add("Markdown"); if (/\.(html?|xhtml)\b/i.test(s)) k.add("HTML"); if (/\.txt\b/i.test(s)) k.add("текст"); if (/\.csv\b/i.test(s)) k.add("CSV"); if (/\.svg\b/i.test(s)) k.add("SVG"); if (/\.png\b/i.test(s)) k.add("PNG");
   return k.size === 1 ? [...k][0] : k.size ? "документ" : "PDF"; };
 
 /* ================= хранилище ================= */
@@ -1745,8 +1745,9 @@ async function docxRead(file, wantImages){
 }
 
 /* ---------- текстовые файлы: Markdown, HTML, простой текст (FR-H2c) ---------- */
-const isText = f => /\.(md|markdown|html?|xhtml|txt)$/i.test(f.name || "") || /^text\/(markdown|html|plain)$/.test(f.type || "");
-const textKind = f => (/\.(html?|xhtml)$/i.test(f.name || "") || f.type === "text/html") ? "HTML" : (/\.(md|markdown)$/i.test(f.name || "") || f.type === "text/markdown") ? "Markdown" : "текстовый файл";
+const isText = f => /\.(md|markdown|html?|xhtml|txt|csv|svg)$/i.test(f.name || "") || /^(text\/(markdown|html|plain|csv)|image\/svg\+xml)$/.test(f.type || "");
+const isPng = f => /\.png$/i.test(f.name || "") || f.type === "image/png";
+const textKind = f => (/\.csv$/i.test(f.name || "") || f.type === "text/csv") ? "CSV" : (/\.svg$/i.test(f.name || "") || f.type === "image/svg+xml") ? "SVG" : (/\.(html?|xhtml)$/i.test(f.name || "") || f.type === "text/html") ? "HTML" : (/\.(md|markdown)$/i.test(f.name || "") || f.type === "text/markdown") ? "Markdown" : "текстовый файл";
 const TEXT_MAX = 10 * 1048576;
 async function readTextFile(file){
   const buf = await file.arrayBuffer();
@@ -1784,7 +1785,53 @@ function mdLines(src){
   return src.replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?-->/g, "").replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .split("\n").map(s => s.replace(/[ \t]+$/, "")).filter(s => s.trim() && !/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(s));
 }
+/* CSV → таблица построчно: разделитель (; табуляция , |) определяется по первой строке, кавычки учитываются */
+function csvLines(src){
+  const text = src.replace(/^﻿/, "").replace(/\r\n?/g, "\n"), first = text.split("\n").find(x => x.trim()) || "";
+  const sep = [";", "\t", ",", "|"].map(c => [c, first.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if (ch === '"' && !cell) q = true;
+    else if (ch === sep) { row.push(cell); cell = ""; }
+    else if (ch === "\n") { row.push(cell); cell = ""; rows.push(row); row = []; }
+    else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const lines = rows.map(r => r.map(x => x.replace(/\s+/g, " ").trim())).filter(r => r.some(Boolean)).map(r => r.join(" | "));
+  return lines.length ? ["--- таблица ---", ...lines, "--- конец таблицы ---"] : [];
+}
+/* SVG → текстовые подписи (text, title, desc) в порядке документа; скрипты и стили отбрасываются, DOMParser ничего не исполняет */
+function svgLines(src){
+  const doc = new DOMParser().parseFromString(src, "image/svg+xml");
+  if (doc.getElementsByTagName("parsererror").length) return [];
+  const out = [];
+  const walk = n => {
+    for (const c of n.childNodes) {
+      if (c.nodeType !== 1) continue;
+      const tag = c.localName;
+      if (tag === "script" || tag === "style" || tag === "metadata") continue;
+      if (tag === "text" || tag === "title" || tag === "desc") { const t = c.textContent.replace(/\s+/g, " ").trim(); if (t) out.push(t); continue; }
+      walk(c);
+    }
+  };
+  walk(doc.documentElement); return out;
+}
+/* SVG без текста → JPEG для анализа ИИ как изображения; внешние ресурсы не загружаются */
+async function svgToJpeg(src){
+  try {
+    const url = URL.createObjectURL(new Blob([src], {type:"image/svg+xml"}));
+    const img = new Image(); await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+    const w = img.width || 800, hh = img.height || 600, sc = Math.min(2, 1700 / Math.max(w, hh)), c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(hh * sc));
+    const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url); return await new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
+  } catch(e) { return null; }
+}
 function textLines(file, src){
+  if (textKind(file) === "CSV") return csvLines(src);
+  if (textKind(file) === "SVG") return svgLines(src);
   if (textKind(file) === "HTML") return htmlLines(src);
   if (textKind(file) === "Markdown") return mdLines(src);
   return src.replace(/\r\n?/g, "\n").split("\n").map(s => s.trim()).filter(Boolean);
@@ -3395,15 +3442,15 @@ function openImportDialog(asNew){
   const isNew = !!asNew, p = isNew ? {} : currentPatient(); if (!p) return;
   const base = isNew ? [] : S.entries;
   const f = $("#fImport"); let files = [], R = null, ctl = null;
-  f.innerHTML = `<h2>${isNew ? "Новый пациент" : "Документы истории болезни (PDF, Word, Markdown, HTML)"}</h2>${isNew ? newPatientTabs("pdf") : ""}
+  f.innerHTML = `<h2>${isNew ? "Новый пациент" : "Документы истории болезни (PDF, Word, Markdown, HTML, CSV, PNG, SVG)"}</h2>${isNew ? newPatientTabs("pdf") : ""}
     <p class="muted" style="margin-top:0;font-size:14px;max-width:80ch">${isNew ? "Загрузите выписку или историю болезни уже пролеченного пациента — карточка пациента будет создана автоматически по данным документа. " : ""}Из документа будут извлечены лабораторные и витальные показатели с датами, ключевые события (поступление, операции, ИВЛ, ЗПТ, смена антибиотиков), описания исследований и документированные оценки шкал. Всё извлечённое показывается для проверки — в карту вносится только отмеченное. SOFA, APACHE II и NEWS2 рассчитываются ретроспективно по датам.</p>
     ${S.sample ? "" : `<div class="toast crit" id="aiWhy">${aiUnavailableText()} <button class="btn" type="button" data-act="aiRetry" style="margin-left:6px">Проверить снова</button></div>`}
-    <label class="drop" id="imDrop"><input type="file" name="pdf" accept=".pdf,.docx,.md,.markdown,.html,.htm,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/html,text/plain" multiple><b>Выберите файлы PDF, Word (.docx), Markdown (.md) или HTML</b><span class="faint">или перетащите их сюда; допускается и простой текст (.txt). Старые .doc, .rtf, .odt и изображения пересохраните в .docx, .md, .html или PDF</span></label>
+    <label class="drop" id="imDrop"><input type="file" name="pdf" accept=".pdf,.docx,.md,.markdown,.html,.htm,.txt,.csv,.svg,.png,image/png,image/svg+xml,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/html,text/plain" multiple><b>Выберите файлы PDF, Word (.docx), Markdown (.md), HTML, CSV, PNG или SVG</b><span class="faint">или перетащите их сюда; допускается и простой текст (.txt). CSV передаётся таблицей, SVG — своими подписями (текст), PNG — как изображение. Старые .doc, .rtf, .odt, JPEG и другие картинки пересохраните в .docx, .md, .html, PNG или PDF</span></label>
     <div id="imFiles" class="snote"></div>
     <div class="fgrid" style="margin-top:10px"><label class="f">Тип документа<select name="doctype"><option value="">определить автоматически</option><option value="discharge">выписка (выписной эпикриз)</option><option value="history">история болезни</option><option value="diary">дневники наблюдения</option><option value="sheet">температурный лист или лист наблюдения</option><option value="labs">результаты анализов и исследований</option></select></label><label class="f">Кто вносит<input name="_by" value="${esc(S.nurse)}"></label></div>
     <div class="card" style="margin:10px 0 0;padding:10px 14px">
       <label class="chk"><input type="checkbox" name="deid" checked><span><b>Обезличить текст перед отправкой в ИИ</b> — в браузере убираются ФИО, ИИН, телефоны, e-mail, адреса, номера полиса, паспорта и удостоверения. Даты, № истории болезни, пол, возраст, масса, рост и клинические данные сохраняются — без них не рассчитать шкалы и хронологию.</span></label>
-      <label class="chk"><input type="checkbox" name="useimg" checked><span>Анализировать сканы и изображения (страницы PDF без текста, картинки в Word). <span class="crit-t">Изображения и сканы обезличить нельзя</span> — если на них есть персональные данные, снимите галочку.</span></label>
+      <label class="chk"><input type="checkbox" name="useimg" checked><span>Анализировать сканы и изображения (страницы PDF без текста, картинки в Word, файлы PNG и SVG без текста). <span class="crit-t">Изображения и сканы обезличить нельзя</span> — если на них есть персональные данные, снимите галочку.</span></label>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px"><button class="btn" type="button" id="imPeek">Показать, что будет отправлено</button><span class="faint" style="font-size:12.5px">начало первого выбранного файла после обезличивания</span></div>
       <div class="deid" id="imPeekOut" hidden></div>
     </div>
@@ -3412,8 +3459,8 @@ function openImportDialog(asNew){
     <div id="imReview"></div><span class="msg err" id="imMsg"></span>
     <div class="foot"><button class="btn ghost" value="cancel" formnovalidate>Закрыть</button><button class="btn primary" type="submit" value="ok" id="imSave" disabled>Внести в карту</button></div>`;
   const input = f.pdf, drop = $("#imDrop"), status = t => { $("#imStatus").textContent = t; };
-  const setFiles = list => { const all = [...list]; files = all.filter(x => isPdf(x) || isDocx(x) || isText(x)); const rej = all.filter(x => !files.includes(x));
-    $("#imFiles").innerHTML = (files.length ? esc(files.map(x => `${x.name} (${fNum(x.size / 1048576, 1)} МБ)`).join("; ")) : "") + (rej.length ? `<div class="crit-t">Не принимаются: ${esc(rej.map(x => x.name).join(", "))} — пересохраните в .docx, .md, .html или PDF (старый формат .doc, а также .rtf, .odt и изображения не поддерживаются).</div>` : "");
+  const setFiles = list => { const all = [...list]; files = all.filter(x => isPdf(x) || isDocx(x) || isText(x) || isPng(x)); const rej = all.filter(x => !files.includes(x));
+    $("#imFiles").innerHTML = (files.length ? esc(files.map(x => `${x.name} (${fNum(x.size / 1048576, 1)} МБ)`).join("; ")) : "") + (rej.length ? `<div class="crit-t">Не принимаются: ${esc(rej.map(x => x.name).join(", "))} — пересохраните в .docx, .md, .html, .csv, .png, .svg или PDF (старый формат .doc, а также .rtf, .odt и изображения других форматов не поддерживаются).</div>` : "");
     $("#imPeekOut").hidden = true; };
   input.onchange = () => setFiles(input.files);
   drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
@@ -3426,6 +3473,7 @@ function openImportDialog(asNew){
     const file = files[0]; out.hidden = false; out.textContent = `Читаю «${file.name}»…`;
     try {
       let text = "";
+      if (isPng(file)) { out.textContent = `«${file.name}» — изображение: оно уходит в ИИ как есть и не обезличивается. ${f.useimg.checked ? "Если на нём есть ФИО или номера, снимите галочку «Анализировать сканы и изображения»." : "Анализ изображений выключен — файл будет пропущен."}`; return; }
       if (isDocx(file)) text = (await docxRead(file, false)).lines.join("\n");
       else if (isText(file)) text = textLines(file, await readTextFile(file)).join("\n");
       else { const lib = await loadPdfJs(); const pdf = await lib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise; for (let n = 1; n <= Math.min(3, pdf.numPages); n++) text += `${n > 1 ? "\n" : ""}=== СТРАНИЦА ${n} ===\n${await pdfPageText(pdf, n)}`; }
@@ -3436,7 +3484,7 @@ function openImportDialog(asNew){
   f._abort = () => ctl && ctl.abort();
   $("#imRun").onclick = async () => {
     const msg = $("#imMsg"); msg.textContent = "";
-    if (!files.length) { msg.textContent = "Выберите файл PDF или Word (.docx)."; return; }
+    if (!files.length) { msg.textContent = "Выберите файл PDF, Word, Markdown, HTML, CSV, PNG или SVG."; return; }
     const run = $("#imRun"), stop = $("#imStop"), prog = $("#imProg"), bar = $("#imBar");
     run.disabled = true; stop.hidden = false; prog.hidden = false; bar.style.width = "0";
     ctl = new AbortController(); R = newImportResult(); R.existing = base; $("#imReview").innerHTML = ""; $("#imSave").disabled = true;
@@ -3453,10 +3501,24 @@ function openImportDialog(asNew){
         if (isText(file)) {
           if (file.size > TEXT_MAX) { R.skipped.push(`${file.name}: файл больше 10 МБ — разделите его на части`); continue; }
           let lines; try { lines = textLines(file, await readTextFile(file)); } catch(e) { R.skipped.push(`${file.name}: не удалось прочитать как текст (кодировка не UTF-8 и не windows-1251)`); continue; }
+          const kind = textKind(file);
+          if (kind === "SVG" && !lines.length) {
+            if (!maxImg) { R.skipped.push(`${file.name}: в SVG нет текста, а анализ изображений ${useImg ? "недоступен" : "отключён"}`); continue; }
+            const j = await svgToJpeg(await readTextFile(file)); if (!j) { R.skipped.push(`${file.name}: в SVG нет текста, рисунок не удалось преобразовать`); continue; }
+            R.files.push(file.name); batches.push({file:file.name, docx:true, blobs:[j], imgFrom:1, imgKind:"SVG", pages:[]});
+            continue;
+          }
           R.files.push(file.name);
-          const parts = chunkLines(lines, 7000), kind = textKind(file);
+          const parts = chunkLines(lines, 7000);
           parts.forEach((text, k) => batches.push({file:file.name, docx:true, kind, part:k + 1, parts:parts.length, text:clean(text), pages:[]}));
           if (!parts.length) R.skipped.push(`${file.name}: текста не найдено`);
+          continue;
+        }
+        if (isPng(file)) {
+          if (!maxImg) { R.skipped.push(`${file.name}: анализ изображений ${useImg ? "недоступен" : "отключён"}`); continue; }
+          if (file.size > 20 * 1048576) { R.skipped.push(`${file.name}: изображение больше 20 МБ`); continue; }
+          const j = await imageToJpeg(file); if (!j) { R.skipped.push(`${file.name}: изображение не читается`); continue; }
+          R.files.push(file.name); batches.push({file:file.name, docx:true, blobs:[j], imgFrom:1, imgKind:"PNG", pages:[]});
           continue;
         }
         if (isDocx(file)) {
@@ -3497,7 +3559,7 @@ function openImportDialog(asNew){
       if (scanPages > 60) { let left = 60; for (const b of batches) if (b.scan) { if (left <= 0) { R.skipped.push(`${b.file}, стр. ${b.scan.join(", ")}: превышен лимит 60 сканированных страниц`); b.skip = true; } else left -= b.scan.length; } }
       const todo = batches.filter(b => !b.skip);
       const call = async b => {
-        if (b.blobs) return S.sample.json(head + `\nНиже изображения из документа Word «${b.file}» — встроенные сканы или фотографии страниц (№ ${b.imgFrom}–${b.imgFrom + b.blobs.length - 1}). Прочитай их и извлеки данные. Номеров страниц нет — page: null.`, {images:b.blobs, signal:ctl.signal, cache:false});
+        if (b.blobs) return S.sample.json(head + `\nНиже ${b.imgKind ? `изображение ${b.imgKind}` : "изображения из документа Word"} «${b.file}» — ${b.imgKind ? "скан, фотография или график" : "встроенные сканы или фотографии страниц"} (№ ${b.imgFrom}–${b.imgFrom + b.blobs.length - 1}). Прочитай их и извлеки данные. Номеров страниц нет — page: null.`, {images:b.blobs, signal:ctl.signal, cache:false});
         if (b.docx) return S.sample.json(head + `\nФРАГМЕНТ ДОКУМЕНТА ${(b.kind || "Word").toUpperCase()} «${b.file}» (часть ${b.part} из ${b.parts}; номеров страниц нет — page: null). Таблицы переданы построчно: блок начинается строкой «--- таблица ---», ячейки разделены « | », первая строка таблицы обычно содержит заголовки столбцов (например, даты).\n${b.text}`, {signal:ctl.signal, cache:false});
         if (b.scan) {
           const images = []; for (const n of b.scan) images.push(await pdfPageImage(b.pdf, n));

@@ -3491,6 +3491,7 @@ function openImportDialog(asNew){
     if (!files.length) { msg.textContent = "Выберите файл PDF, Word, Markdown, HTML, CSV, PNG или SVG."; return; }
     const run = $("#imRun"), stop = $("#imStop"), prog = $("#imProg"), bar = $("#imBar");
     run.disabled = true; stop.hidden = false; prog.hidden = false; bar.style.width = "0";
+    let stopped = false;
     ctl = new AbortController(); R = newImportResult(); R.existing = base; $("#imReview").innerHTML = ""; $("#imSave").disabled = true;
     const deidOn = f.deid.checked, useImg = f.useimg.checked; R.deid = deidOn; R.hidden = 0;
     const clean = t => { if (!deidOn) return t; const d = deidentify(t); R.hidden += d.n; return d.text; };
@@ -3593,11 +3594,19 @@ function openImportDialog(asNew){
       status("");
       if (e && e.code === "pdfjs") msg.textContent = "Не удалось загрузить модуль чтения PDF. Обновите страницу и повторите.";
       else if (e && e.code === "jszip") msg.textContent = "Не удалось загрузить модуль чтения Word (нужен доступ к cdnjs.cloudflare.com). Обновите страницу и повторите.";
-      else if (e && e.code === "cancelled") status("Анализ остановлен — ниже данные, извлечённые до остановки.");
+      else if (e && e.code === "cancelled") { stopped = true; status("Анализ остановлен — ниже данные, извлечённые до остановки."); }
       else msg.textContent = "Ошибка при анализе файла. Попробуйте ещё раз.";
     }
     run.disabled = false; stop.hidden = true; ctl = null;
-    if (R && (R.values.length || R.events.length || R.imaging.length || R.courses.length || R.braden.length || R.cam.length || Object.keys(R.patient).length)) { renderReview(); $("#imSave").disabled = false; }
+    if (R && (R.values.length || R.events.length || R.imaging.length || R.courses.length || R.braden.length || R.cam.length || Object.keys(R.patient).length)) {
+      renderReview(); $("#imSave").disabled = false;
+      /* автоматическое внесение: извлечённые показатели сразу попадают в карту, шкалы, сигналы, дневники и анализ данных; остановленный вручную анализ и создание нового пациента без ФИО ждут подтверждения */
+      if (!stopped && !($("#imMsg").textContent) && (!isNew || ($("#imName")?.value || "").trim())) {
+        if (!f._by.value.trim()) f._by.value = S.nurse || "Автоматический импорт документов";
+        f._auto = true; $("#imStatus").textContent += " Вношу в карту автоматически…";
+        f.requestSubmit($("#imSave"));
+      }
+    }
     else if (R && R.skipped.length) $("#imReview").innerHTML = `<div class="toast crit">${R.skipped.map(esc).join("<br>")}</div>`;
   };
   const PF = {sex:["Пол", v => v === "m" ? "мужской" : "женский"], birth:["Дата рождения", v => fDate(v + "T00:00")], weight:["Масса тела, кг", v => fNum(v)], height:["Рост, см", v => fNum(v)], hospAt:["Поступление в стационар", fDTfull], icuAt:["Поступление в ОРИТ", fDTfull], dx:["Основной диагноз", v => v], dxComp:["Осложнения", v => v], dxComorb:["Сопутствующие заболевания", v => v], card:["№ истории болезни", v => v], ward:["Отделение", v => v]};
@@ -3677,7 +3686,7 @@ function openImportDialog(asNew){
     if (!rows.length && !Object.keys(R.patient).some(k => ck(`p:${k}`))) { msg.textContent = "Ничего не отмечено для внесения."; return; }
     const newName = isNew ? ($("#imName")?.value || "").trim() : "";
     if (isNew && !newName) { msg.textContent = "Укажите ФИО пациента."; const ni = $("#imName"); if (ni) ni.focus(); return; }
-    const save = $("#imSave"); save.disabled = true; status("Сохраняю…");
+    const save = $("#imSave"); save.disabled = true; if (!f._auto) status("Сохраняю…");
     try {
       const enc = new TextEncoder(), createdAt = new Date().toISOString(), file = R.files.join(", ").slice(0, 200);
       let chunk = [], size = 0, virt = [];
@@ -3696,11 +3705,12 @@ function openImportDialog(asNew){
       body.sum = summaryOf(body, [...base, ...virt]);
       await S.store.setPatient(pid, body);
       S.nurse = by; lsSet("icu-nurse", by);
+      if (S.obs && !S.obs.busy && nowLocal() > S.obs.when) S.obs.when = nowLocal();
       $("#dlgImport").close();
       if (isNew) selectPatient(pid);
-      S.toast = {crit:false, text:`${isNew ? `Пациент «${newName}» создан. ` : ""}Из документов внесено записей: ${rows.length}. Шкалы рассчитаны ретроспективно; хронология, дашборд и графики обновлены.`};
+      S.toast = {crit:false, text:`${isNew ? `Пациент «${newName}» создан. ` : ""}Из документов автоматически внесено записей: ${rows.length}. Шкалы рассчитаны ретроспективно; хронология, дашборд и графики обновлены.`};
       S.view = R.courses.length || f.doctype.value === "discharge" ? "dash" : "course"; renderTabs(); renderBody();
-    } catch(e) { msg.textContent = storeErr(e); save.disabled = false; status(""); }
+    } catch(e) { msg.textContent = storeErr(e); save.disabled = false; f._auto = false; status(""); }
   };
   $("#dlgImport").showModal();
 }

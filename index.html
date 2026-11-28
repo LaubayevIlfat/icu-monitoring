@@ -4048,7 +4048,7 @@ function obsForm(p, d, anon){
   section("2. СОЗНАНИЕ И НЕВРОЛОГИЧЕСКИЙ СТАТУС", [
     cons != null ? `Сознание: ${["ясное", "оглушение", "сопор", "кома"][cons]}${avpu != null ? ` (ACVPU: ${fmtV(im.avpu, avpu)})` : ""}.` : "",
     g != null ? `Шкала Глазго: ${g} баллов.` : "",
-    sedOn ? `Седация: ${byCls("sed").map(c => c.name).join(", ") || "да"}${rass != null ? `, RASS ${fmtV(im.rass, rass)}` : ""}${p.rassTarget !== "" && p.rassTarget != null && rass != null ? ` (цель ${fmtV(im.rass, Number(p.rassTarget))})` : ""}.` : rass != null ? `RASS: ${fmtV(im.rass, rass)}.` : "",
+    sedOn ? `Седация${byCls("sed").length ? ": " + byCls("sed").map(c => c.name).join(", ") : ""}${rass != null ? `${byCls("sed").length ? ", " : ": "}RASS ${fmtV(im.rass, rass)}` : ""}${p.rassTarget !== "" && p.rassTarget != null && rass != null ? ` (цель ${fmtV(im.rass, Number(p.rassTarget))})` : ""}.` : rass != null ? `RASS: ${fmtV(im.rass, rass)}.` : "",
     cam ? `Делирий (CAM-ICU): ${cam.score === 0 ? "нет" : "да"}.` : "",
     F("neuro")
   ]);
@@ -4101,7 +4101,7 @@ function obsForm(p, d, anon){
   }
   const ap = d.scales.find(x => /^APACHE II \d/.test(x));
   const lab8 = join([has(v("pct")) ? `прокальцитонин ${val("pct")} нг/мл${trend("pct", 72) ? " (динамика " + trend("pct", 72) + ")" : ""}` : "", has(v("crp")) ? `СРБ ${val("crp")} мг/л${trend("crp", 72) ? " (динамика " + trend("crp", 72) + ")" : ""}` : "", has(v("glu") ?? v("glucap")) ? `глюкоза ${v("glu") != null ? val("glu") : val("glucap")} ммоль/л` : ""], ", ");
-  section("8. ИНТЕГРАЛЬНАЯ ОЦЕНКА ТЯЖЕСТИ", [...sofaLines, ap ? "  " + ap + "." : "", lab8 ? lab8[0].toUpperCase() + lab8.slice(1) + "." : ""]);
+  section("8. ИНТЕГРАЛЬНАЯ ОЦЕНКА ТЯЖЕСТИ", [...sofaLines, ap ? "  " + ap.replace(/[;,.]?\s*нет данных:.*$/, "") + "." : "", lab8 ? lab8[0].toUpperCase() + lab8.slice(1) + "." : ""]);
 
   const sofa = r.sofa ? r.sofa.total : null;
   const known = sofa != null || vaso.length > 0 || vent === 2 || r.news;

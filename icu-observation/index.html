@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Интенсивное наблюдение — отклонения и интерпретация</title>
+<script>try{var __k=localStorage.getItem("icu-skin");if(/^(office|ion|facet|retro)$/.test(__k)){document.documentElement.dataset.skin=__k;document.documentElement.classList.add("skinned")}}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Manrope:wght@600;700;800&family=Open+Sans:wght@400;600;700&family=Montserrat:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{
   --paper:#F2F5F7; --sheet:#FFFFFF; --ink:#152238; --ink-2:#4F5E77; --ink-3:#8491A6;
@@ -446,6 +447,89 @@ dialog{border-radius:18px}
 .refs .ptype{display:inline-block;font-size:11px;padding:0 6px;border-radius:6px;background:var(--blue-soft);color:var(--ink-2);margin-right:4px}
 .refs a,.aitext a.cite{color:var(--blue)}
 .litq{font-size:12.5px;color:var(--ink-3);margin-top:8px}
+/* ===== Оформление «как в PowerPoint»: варианты тем, переключатель в шапке ===== */
+.top{flex-wrap:wrap;row-gap:6px}
+.skin-sel{max-width:150px;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background-color:rgba(255,255,255,.1);color:inherit;cursor:pointer;font-size:13.5px}
+.skin-sel option{color:#111;background:#fff}
+@media (max-width:860px){.top .btn{padding:6px 10px}}
+@media (max-width:560px){.brand{flex-basis:100%;margin-right:0}.mode{margin-right:auto}}
+
+/* «Офис»: белые слайды, синие и оранжевые акценты */
+:root[data-skin="office"]{
+  --paper:#F2F2F2; --sheet:#FFFFFF; --ink:#222A35; --ink-2:#4D5663; --ink-3:#7A8493;
+  --grid:#D6D9DE; --grid-2:#EEF0F3; --blue:#2F5597; --blue-soft:#DEE6F4; --band:#E2EFDA; --band-line:#A9D18E;
+  --red:#C00000; --red-soft:#FBE3E3; --amber:#B45F06; --amber-soft:#FFF0D9; --green:#548235; --focus:#2F5597;
+  --navy:#1F3864; --mon:#1F3864; --wash-red:#FDF0F0; --wash-amber:#FFF7E8; --wash-blue:#EEF3FB; --wash-green:#EFF7EA;
+  --c-green:#8FD14F; --c-cyan:#5B9BD5; --c-yellow:#FFC000; --c-red:#FF7C80; --field:#FFFFFF;
+  --hdr:#1F3864; --hdr-ink:#FFFFFF; --hdr-ink2:#B4C7E7; --hdr-line:#ED7D31; --on-accent:#FFFFFF; --on-navy:#FFFFFF; --on-red:#FFFFFF;
+  --t-n:#2F5597; --t-ok:#548235; --t-warn:#C55A11; --t-crit:#C00000; --r:2px; --shadow:0 1px 3px rgba(31,56,100,.14);
+  --f-body:"Open Sans","Golos Text",system-ui,sans-serif; --f-head:"Open Sans","Golos Text",system-ui,sans-serif; color-scheme:light;
+}
+/* «Ион»: тёмная бирюза */
+:root[data-skin="ion"]{
+  --paper:#0B2A33; --sheet:#123C48; --ink:#E8F6F7; --ink-2:#B3D3D8; --ink-3:#7FA6AD;
+  --grid:#1E5463; --grid-2:#174856; --blue:#4FD1C5; --blue-soft:#14505A; --band:#0F4A3C; --band-line:#2FA88A;
+  --red:#FF8A8A; --red-soft:#4A2530; --amber:#FFC857; --amber-soft:#4A3A1A; --green:#6EE7A0; --focus:#4FD1C5;
+  --navy:#4FD1C5; --mon:#06191F; --wash-red:#3A2029; --wash-amber:#3A3017; --wash-blue:#0F4450; --wash-green:#0F4237;
+  --c-green:#6EE7A0; --c-cyan:#4FD1C5; --c-yellow:#FFD966; --c-red:#FF8A8A; --field:#0E333D;
+  --hdr:#06191F; --hdr-ink:#E8F6F7; --hdr-ink2:#7FA6AD; --hdr-line:#4FD1C5; --on-accent:#04222A; --on-navy:#04222A; --on-red:#3A0F15;
+  --t-n:#1D6A77; --t-ok:#1E8A5A; --t-warn:#A66F0B; --t-crit:#B33A4A; --r:6px; --shadow:0 2px 10px rgba(0,0,0,.28);
+  --f-body:"Golos Text",system-ui,sans-serif; --f-head:"Manrope","Golos Text",system-ui,sans-serif; color-scheme:dark;
+}
+/* «Грани»: зелёные угловые блоки */
+:root[data-skin="facet"]{
+  --paper:#EEF4EE; --sheet:#FFFFFF; --ink:#1D2B21; --ink-2:#4A5C4F; --ink-3:#77897B;
+  --grid:#D3E0D5; --grid-2:#EAF2EA; --blue:#2E7D32; --blue-soft:#DDEFDD; --band:#E2F2D9; --band-line:#9CCB7E;
+  --red:#C62828; --red-soft:#FBE4E4; --amber:#A15C00; --amber-soft:#FFF0D6; --green:#2E7D32; --focus:#2E7D32;
+  --navy:#1B5E20; --mon:#1B3A26; --wash-red:#FDF0F0; --wash-amber:#FFF7E6; --wash-blue:#EAF4F6; --wash-green:#EEF7EE;
+  --c-green:#8BE08B; --c-cyan:#5ED0D6; --c-yellow:#FFD54F; --c-red:#FF8A80; --field:#FFFFFF;
+  --hdr:#1B5E20; --hdr-ink:#FFFFFF; --hdr-ink2:#BFE3C0; --hdr-line:#8BC34A; --on-accent:#FFFFFF; --on-navy:#FFFFFF; --on-red:#FFFFFF;
+  --t-n:#2F6B73; --t-ok:#2E7D32; --t-warn:#A15C00; --t-crit:#C62828; --r:0px; --shadow:none;
+  --f-body:"Open Sans","Golos Text",system-ui,sans-serif; --f-head:"Montserrat","Manrope",system-ui,sans-serif; color-scheme:light;
+}
+/* «Ретроспектива»: графит и оранжевый */
+:root[data-skin="retro"]{
+  --paper:#EFEFEF; --sheet:#FFFFFF; --ink:#262626; --ink-2:#555555; --ink-3:#808080;
+  --grid:#D9D9D9; --grid-2:#F0F0F0; --blue:#C8501E; --blue-soft:#FBE4D8; --band:#E6EFD9; --band-line:#A5C77F;
+  --red:#A4262C; --red-soft:#F9E1E2; --amber:#946200; --amber-soft:#FFF0CC; --green:#4E7A3A; --focus:#C8501E;
+  --navy:#3B3B3B; --mon:#2F2F2F; --wash-red:#FCEFF0; --wash-amber:#FFF6E0; --wash-blue:#FBF0EA; --wash-green:#F0F6EA;
+  --c-green:#9BD36F; --c-cyan:#FF9A6B; --c-yellow:#FFD24D; --c-red:#FF8A8A; --field:#FFFFFF;
+  --hdr:#3B3B3B; --hdr-ink:#FFFFFF; --hdr-ink2:#C9C9C9; --hdr-line:#D9531E; --on-accent:#FFFFFF; --on-navy:#FFFFFF; --on-red:#FFFFFF;
+  --t-n:#595959; --t-ok:#4E7A3A; --t-warn:#946200; --t-crit:#A4262C; --r:4px; --shadow:0 1px 2px rgba(0,0,0,.12);
+  --f-body:"Golos Text",system-ui,sans-serif; --f-head:"Montserrat","Manrope",system-ui,sans-serif; color-scheme:light;
+}
+/* общие приёмы слайдов для всех вариантов, кроме «Монитора» */
+:root.skinned body{font-family:var(--f-body)}
+:root.skinned h1,:root.skinned h2,:root.skinned h3,:root.skinned .brand b,:root.skinned .tv,:root.skinned .scv,:root.skinned .val,:root.skinned .news,:root.skinned .sch h3{font-family:var(--f-head)}
+:root.skinned .top{background:var(--hdr);color:var(--hdr-ink);border-bottom:4px solid var(--hdr-line)}
+:root.skinned .brand b{color:var(--hdr-ink)}
+:root.skinned .brand span,:root.skinned .top .mode{color:var(--hdr-ink2)}
+:root.skinned .top .btn.ghost{color:var(--hdr-ink)}
+:root.skinned.skinned .btn.primary{background:var(--blue);border-color:var(--blue);color:var(--on-accent)}
+:root.skinned .btn,:root.skinned .seg,:root.skinned .chip,:root.skinned .search,:root.skinned label.f input,:root.skinned label.f select,:root.skinned label.f textarea,:root.skinned .field .inwrap,:root.skinned .pitem,:root.skinned .card,:root.skinned .entry,:root.skinned .scard,:root.skinned .alert,:root.skinned .vlist,:root.skinned .okbox,:root.skinned .toast,:root.skinned .ai,:root.skinned .day,:root.skinned .coursemap,:root.skinned .dchart,:root.skinned .lcard,:root.skinned .group,:root.skinned dialog,:root.skinned .drop,:root.skinned .news{border-radius:var(--r)}
+:root.skinned .card,:root.skinned .scard,:root.skinned .entry,:root.skinned .alert,:root.skinned .day,:root.skinned .dchart,:root.skinned .lcard,:root.skinned .group{box-shadow:var(--shadow)}
+:root.skinned .ai{border-top-color:var(--blue)}
+:root.skinned .phead h1::after{content:"";display:block;width:84px;height:4px;background:var(--hdr-line);margin-top:8px}
+:root.skinned h3.sec{display:flex;align-items:center;gap:10px}
+:root.skinned h3.sec::before{content:"";width:12px;height:12px;background:var(--hdr-line);flex:none}
+:root.skinned.skinned .tabs{background:transparent;border:0;border-bottom:2px solid var(--grid);border-radius:0;padding:0;gap:2px}
+:root.skinned.skinned .tab{border-radius:var(--r) var(--r) 0 0;padding:10px 16px}
+:root.skinned.skinned .tab[aria-selected="true"]{background:var(--navy);color:var(--on-navy)}
+:root.skinned.skinned .seg button[aria-pressed="true"],:root.skinned.skinned .chip[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:var(--on-navy)}
+:root.skinned.skinned .tab .cnt{background:var(--red);color:var(--on-red)}
+:root.skinned.skinned .alert .lvl{background:var(--blue);color:var(--on-accent)}
+:root.skinned.skinned .alert.crit .lvl{background:var(--red);color:var(--on-red)}
+:root.skinned .tiles.monitor{background:transparent;box-shadow:none;padding:0;gap:10px}
+:root.skinned .tiles.monitor .tile{background:var(--t-n);border:0;border-radius:var(--r);color:#fff;padding:12px 16px}
+:root.skinned .tiles.monitor .tile.ok{background:var(--t-ok)}
+:root.skinned .tiles.monitor .tile.warn{background:var(--t-warn)}
+:root.skinned .tiles.monitor .tile.crit{background:var(--t-crit)}
+:root.skinned .tiles.monitor .tile .tl,:root.skinned .tiles.monitor .tile .ts{color:rgba(255,255,255,.88)}
+:root.skinned .tiles.monitor .tile .tv{color:#fff}
+:root[data-skin="ion"] body{background:linear-gradient(160deg,#08242C,#0E3B44 60%,#0B2A33) fixed}
+:root[data-skin="facet"] .top{background:linear-gradient(115deg,#1B5E20 0 58%,#2E7D32 58% 76%,#43A047 76% 100%)}
+:root[data-skin="retro"] .top{border-bottom-width:6px}
+
 /* дневник текущего наблюдения, импорт Word, обезличивание */
 .obsgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px;align-items:start}
 @media (max-width:1100px){.obsgrid{grid-template-columns:1fr}}
@@ -474,6 +558,7 @@ dialog{border-radius:18px}
 <header class="top">
   <div class="brand"><svg class="ecg" viewBox="0 0 64 24" aria-hidden="true"><polyline points="0,14 13,14 17,14 20,5 24,21 27,9 30,14 40,14 44,14 46,11 49,14 64,14"/></svg><b>Интенсивное наблюдение</b><span>отклонения, шкалы и интерпретация</span></div>
   <div class="mode" id="mode"><i class="dot"></i><span>Подключение…</span></div>
+  <select class="skin-sel" id="skinSel" aria-label="Оформление интерфейса" title="Оформление интерфейса"></select>
   <button class="btn ghost" id="normsBtn" type="button">Нормы</button>
 </header>
 <div id="banner"></div>
@@ -4160,6 +4245,19 @@ document.addEventListener("submit", ev => { if (ev.target.id === "fEntry") { ev.
 $("#addPatientBtn").onclick = () => openPatientDialog(null);
 $("#normsBtn").onclick = openNorms;
 
+/* ---------- оформление: варианты тем «как в PowerPoint» ---------- */
+const SKINS = [["monitor", "Монитор"], ["office", "Офис"], ["ion", "Ион"], ["facet", "Грани"], ["retro", "Ретроспектива"]];
+function applySkin(k){
+  if (!SKINS.some(s => s[0] === k)) k = "monitor";
+  const r = document.documentElement; r.dataset.skin = k; r.classList.toggle("skinned", k !== "monitor");
+  lsSet("icu-skin", k); return k;
+}
+function initSkin(){
+  const k = applySkin(lsGet("icu-skin")), sel = $("#skinSel"); if (!sel) return;
+  sel.innerHTML = SKINS.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join(""); sel.value = k;
+  sel.onchange = () => applySkin(sel.value);
+}
+
 /* ================= запуск ================= */
 function aiUnavailableText(){
   if (!window.claude) return "Кнопка неактивна: страница открыта вне Claude — например, как скачанный HTML-файл или копия с GitHub. Анализ PDF и другие функции ИИ работают только по ссылке claude.ai/artifact/… в браузере, где выполнен вход в Claude.";
@@ -4190,6 +4288,7 @@ function start(store, live){
   }, onDbError);
   store.listenConfig(cfg => { S.config = {overrides:{}, ...(cfg || {})}; renderSidebar(); if (S.view === "obs") refreshObs(); else if (S.view !== "add" && !S.ai.busy) renderBody(); }, onDbError);
 }
+initSkin();
 renderMain();
 (async () => {
   let db = null;

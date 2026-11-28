@@ -44,6 +44,12 @@ test("метка источника импорта", () => {
   assert.equal(E.docKind("лист.docx"), "Word");
   assert.equal(E.docKind("выписка.pdf"), "PDF");
   assert.equal(E.docKind("выписка.pdf, лист.docx"), "документ");
+  assert.equal(E.docKind("дневник.md"), "Markdown");
+  assert.equal(E.docKind("выписка.html"), "HTML");
+  assert.equal(E.docKind("выписка.HTM"), "HTML");
+  assert.equal(E.docKind("заметки.txt"), "текст");
+  assert.equal(E.docKind("дневник.md, лист.docx, выписка.html"), "документ");
+  assert.equal(E.docKind("старая запись"), "PDF"); // записи, внесённые до появления других форматов
 });
 
 test("СКФ CKD-EPI 2021", () => {

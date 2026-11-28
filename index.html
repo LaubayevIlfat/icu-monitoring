@@ -563,6 +563,9 @@ dialog{border-radius:18px}
 @media (max-width:1100px){.obsgrid{grid-template-columns:1fr}}
 .obsgrid .card{margin-bottom:0}
 .obsform label.f{margin-top:10px}
+fieldset.otpl{border:1px solid var(--grid);border-radius:10px;margin:12px 0 0;padding:4px 12px 10px}fieldset.otpl legend{font-weight:600;font-size:14.5px;padding:0 6px}
+.orow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:7px 0}.ol{font-size:13px;color:var(--ink-2);min-width:150px;flex:0 0 150px}.ochips{display:flex;flex-wrap:wrap;gap:4px;flex:1}.ochips .chip{padding:3px 10px;font-size:13px}.oin{flex:1;min-width:180px;padding:5px 8px;border:1px solid var(--grid);border-radius:8px;background:var(--field)}
+@media (max-width:560px){.ol{flex-basis:100%}}
 .obsform textarea{min-height:58px}
 .opanel h4{margin:14px 0 4px;font-size:14.5px}
 .opanel h4:first-child{margin-top:0}
@@ -3948,7 +3951,125 @@ const OBS_GROUPS = [
 ];
 const OBS_LAB_G = new Set(["abg", "cbc", "bio", "coag", "card"]);
 const OBS_DYN = ["sbp", "hr", "rr", "spo2", "fio2", "temp", "lac", "hb", "wbc", "plt", "crea", "urea", "k", "na", "bil", "crp", "pct", "inr", "diur24", "norad"];
-function obsIdle(by){ return {when:nowLocal(), by:by || "", fields:{}, text:"", src:"", busy:false, ctl:null, err:"", win:"24", note:""}; }
+function obsIdle(by){ return {when:nowLocal(), by:by || "", fields:{}, sel:{}, extra:{}, text:"", src:"", busy:false, ctl:null, err:"", win:"24", note:""}; }
+/* ---------- шаблоны осмотра по системам: врач выбирает варианты, программа собирает текст (FR-N8) ---------- */
+const YN = ["нет", "есть"], YN2 = ["нет", "да"];
+const OBS_TPL = {
+  complaints:{title:"Жалобы", rows:[
+    {k:"contact", l:"Контакт", t:"one", o:["предъявляет жалобы самостоятельно", "предъявляет при активном расспросе", "не предъявляет ввиду тяжести состояния / седации / энцефалопатии"]},
+    {k:"weak", l:"Слабость", t:"one", o:["нет", "умеренная", "выраженная (не может сидеть/стоять)"]},
+    {k:"dysp", l:"Одышка", t:"one", o:["нет", "при нагрузке", "в покое"]},
+    {k:"chill", l:"Озноб / чувство жара", t:"one", o:YN2},
+    {k:"pain", l:"Боль", t:"one", o:YN},
+    {k:"painw", l:"Локализация и характер боли", t:"text", show:s => s.pain === "есть"},
+    {k:"nausea", l:"Тошнота / рвота", t:"one", o:YN2},
+    {k:"thirst", l:"Жажда / сухость во рту", t:"one", o:YN2},
+    {k:"oliguria", l:"Снижение диуреза (со слов)", t:"one", o:YN2}]},
+  neuro:{title:"Сознание и неврологический статус", rows:[
+    {k:"cons", l:"Сознание", t:"one", o:["ясное", "оглушение", "сопор", "кома"]},
+    {k:"pupils", l:"Зрачки", t:"one", o:["D = S", "анизокория D > S", "анизокория D < S", "узкие", "широкие"]},
+    {k:"photo", l:"Фотореакция", t:"one", o:["живая", "вялая", "отсутствует"]},
+    {k:"mening", l:"Менингеальные знаки", t:"one", o:YN},
+    {k:"seiz", l:"Судороги", t:"one", o:YN},
+    {k:"focal", l:"Очаговая симптоматика", t:"one", o:YN},
+    {k:"focalw", l:"Какая очаговая симптоматика", t:"text", show:s => s.focal === "есть"}]},
+  skin:{title:"Кожа, слизистые, катетеры", rows:[
+    {k:"color", l:"Цвет кожи", t:"many", o:["бледные", "обычные", "гиперемия", "акроцианоз", "иктеричность"]},
+    {k:"warm", l:"Температура на ощупь", t:"one", o:["тёплые", "холодные конечности"]},
+    {k:"mott", l:"Мраморность", t:"one", o:YN},
+    {k:"mscore", l:"Mottling score (0–5)", t:"text", show:s => s.mott === "есть"},
+    {k:"cap", l:"Капиллярное наполнение, сек", t:"text"},
+    {k:"hem", l:"Геморрагический синдром", t:"many", o:["нет", "петехии", "экхимозы", "кровоточивость мест инъекций"]},
+    {k:"edema", l:"Отёки", t:"one", o:YN},
+    {k:"edemaw", l:"Где отёки", t:"text", show:s => s.edema === "есть"},
+    {k:"decub", l:"Пролежни", t:"one", o:YN},
+    {k:"muc", l:"Слизистые", t:"one", o:["чистые, влажные", "сухие", "афты / мукозит", "кровоточивость"]},
+    {k:"dev", l:"Катетеры и дренажи", t:"many", o:["ЦВК", "артериальный катетер", "периферический катетер", "мочевой катетер", "назогастральный зонд", "трахеостома", "дренажи"]}]},
+  resp:{title:"Дыхание", rows:[
+    {k:"breath", l:"Дыхание", t:"one", o:["спонтанное", "О₂-инсуффляция", "НИВЛ / высокопоточная оксигенация", "аппаратное (ИВЛ)"]},
+    {k:"o2", l:"Поток О₂, л/мин и способ (маска, канюли)", t:"text", show:s => s.breath === "О₂-инсуффляция"},
+    {k:"vmode", l:"Режим ИВЛ", t:"text", show:s => s.breath === "аппаратное (ИВЛ)"},
+    {k:"ausc", l:"Аускультативно дыхание", t:"one", o:["везикулярное", "жёсткое", "ослабленное", "бронхиальное", "не проводится"]},
+    {k:"zone", l:"Где ослаблено / не проводится", t:"many", o:["справа", "слева", "с обеих сторон", "нижние отделы", "средние отделы", "верхние отделы"], show:s => s.ausc === "ослабленное" || s.ausc === "не проводится"},
+    {k:"wheeze", l:"Хрипы", t:"one", o:["не выслушиваются", "сухие", "влажные мелкопузырчатые", "влажные крупнопузырчатые", "крепитация"]},
+    {k:"wzone", l:"Локализация хрипов", t:"many", o:["справа", "слева", "с обеих сторон", "нижние отделы", "средние отделы", "верхние отделы"], show:s => !!s.wheeze && s.wheeze !== "не выслушиваются"},
+    {k:"sputum", l:"Мокрота / санация", t:"one", o:["нет", "слизистая", "гнойная", "геморрагическая"]},
+    {k:"pleur", l:"Плевральный дренаж", t:"one", o:["нет", "справа", "слева", "с обеих сторон"]},
+    {k:"pdis", l:"Отделяемое по дренажу (характер, мл за период)", t:"text", show:s => !!s.pleur && s.pleur !== "нет"}]},
+  cardio:{title:"Сердечно-сосудистая система", rows:[
+    {k:"rhythm", l:"Ритм", t:"one", o:["синусовый, правильный", "экстрасистолия", "фибрилляция предсердий", "тахиаритмия", "брадиаритмия"]},
+    {k:"tones", l:"Тоны сердца", t:"one", o:["ясные", "приглушены", "глухие"]},
+    {k:"murmur", l:"Шумы", t:"one", o:["нет", "систолический", "диастолический"]},
+    {k:"pulse", l:"Пульс на периферии", t:"one", o:["удовлетворительного наполнения", "слабого наполнения", "нитевидный", "не определяется"]},
+    {k:"arr", l:"Аритмии по монитору", t:"one", o:YN},
+    {k:"arrw", l:"Какие аритмии", t:"text", show:s => s.arr === "есть"},
+    {k:"cvp", l:"ЦВД", t:"text"}]},
+  abd:{title:"Органы пищеварения", rows:[
+    {k:"tongue", l:"Язык", t:"one", o:["влажный", "сухой", "обложен налётом"]},
+    {k:"belly", l:"Живот", t:"one", o:["мягкий", "вздут", "напряжён"]},
+    {k:"bpain", l:"Болезненность", t:"one", o:["безболезненный", "болезненный"]},
+    {k:"bpw", l:"Где болезненность", t:"text", show:s => s.bpain === "болезненный"},
+    {k:"perist", l:"Перистальтика", t:"one", o:["активная", "ослаблена", "отсутствует"]},
+    {k:"feed", l:"Питание", t:"one", o:["самостоятельное", "зондовое", "парентеральное", "не получает"]},
+    {k:"absorb", l:"Объём, усвоение, застой по зонду", t:"text", show:s => !!s.feed && s.feed !== "не получает"},
+    {k:"stool", l:"Стул", t:"one", o:["оформленный", "жидкий", "мелена", "отсутствует"]},
+    {k:"vomit", l:"Рвота", t:"one", o:YN},
+    {k:"liver", l:"Печень / селезёнка (с учётом УЗИ)", t:"text"}]},
+  urine:{title:"Мочевыделительная система", rows:[
+    {k:"void", l:"Мочеиспускание", t:"one", o:["самостоятельное", "катетер Фоли", "цистостома"]},
+    {k:"color", l:"Моча", t:"one", o:["светлая", "тёмная", "мутная", "с примесью крови"]},
+    {k:"diur", l:"Диурез", t:"one", o:["сохранён", "снижен", "олигурия", "анурия", "полиурия"]},
+    {k:"edema", l:"Отёки", t:"one", o:["нет", "периферические", "анасарка"]},
+    {k:"rrt", l:"ЗПТ (гемодиализ / CRRT)", t:"one", o:["не показана", "показана", "проводится"]}]}
+};
+const OBS_TPL_ORDER = ["complaints", "neuro", "skin", "resp", "cardio", "abd", "urine"];
+const OBS_FREE = [["events", "За сутки произошло, осмотры специалистов"], ["goals", "Цели на сутки и вопросы для обсуждения"]];
+function obsRowVisible(r, s){ return !r.show || r.show(s); }
+function obsCompose(sys){
+  const O = S.obs, s = (O.sel && O.sel[sys]) || {}, out = [];
+  for (const r of OBS_TPL[sys].rows) {
+    if (!obsRowVisible(r, s)) continue;
+    const v = s[r.k];
+    if (r.t === "many") { if (Array.isArray(v) && v.length) out.push(`${r.l}: ${v.join(", ")}`); }
+    else if (r.t === "text") { if (v && String(v).trim()) out.push(`${r.l}: ${String(v).trim()}`); }
+    else if (v) out.push(`${r.l}: ${v}`);
+  }
+  return out.length ? out.join("; ") + "." : "";
+}
+function obsRecompute(sys){ const O = S.obs; O.fields[sys] = [obsCompose(sys), (O.extra && O.extra[sys] || "").trim()].filter(Boolean).join(" "); }
+function obsTplInner(sys){
+  const O = S.obs, s = (O.sel && O.sel[sys]) || {}, T = OBS_TPL[sys];
+  return T.rows.filter(r => obsRowVisible(r, s)).map(r => {
+    if (r.t === "text") return `<div class="orow"><span class="ol">${esc(r.l)}</span><input class="oin" name="ot_${sys}__${r.k}" value="${esc(s[r.k] || "")}" maxlength="300" aria-label="${esc(r.l)}"></div>`;
+    const on = i => r.t === "many" ? (s[r.k] || []).includes(r.o[i]) : s[r.k] === r.o[i];
+    return `<div class="orow"><span class="ol">${esc(r.l)}</span><span class="ochips" role="group" aria-label="${esc(r.l)}">${r.o.map((o, i) => `<button type="button" class="chip" data-osel="${sys}|${r.k}|${i}" aria-pressed="${on(i)}">${esc(o)}</button>`).join("")}</span></div>`;
+  }).join("");
+}
+function obsTplHTML(sys){
+  const O = S.obs, n = OBS_TPL[sys].rows.filter(r => { const v = (O.sel[sys] || {})[r.k]; return Array.isArray(v) ? v.length : !!v; }).length;
+  return `<fieldset class="otpl"><legend>${esc(OBS_TPL[sys].title)}${n ? ` <span class="faint" style="font-weight:400">· выбрано ${n}</span>` : ""}</legend><div id="otpl_${sys}">${obsTplInner(sys)}</div>
+    <label class="f" style="margin-top:6px">Дополнительно<textarea name="ox_${sys}" rows="1" maxlength="2000" placeholder="То, чего нет в вариантах выше">${esc((O.extra || {})[sys] || "")}</textarea></label></fieldset>`;
+}
+function obsSelClick(code){
+  const O = S.obs; if (!O || O.busy) return;
+  const [sys, k, i] = code.split("|"), r = OBS_TPL[sys].rows.find(x => x.k === k); if (!r) return;
+  const s = (O.sel[sys] ||= {}), opt = r.o[Number(i)];
+  if (r.t === "many") { const a = s[k] || []; s[k] = a.includes(opt) ? a.filter(x => x !== opt) : [...a, opt]; }
+  else s[k] = s[k] === opt ? "" : opt;
+  for (const x of OBS_TPL[sys].rows) if (!obsRowVisible(x, s)) delete s[x.k];
+  obsRecompute(sys);
+  const el = $("#otpl_" + sys); if (el) el.innerHTML = obsTplInner(sys);
+  const lg = el && el.closest("fieldset").querySelector("legend"); if (lg) { const n = OBS_TPL[sys].rows.filter(x => { const v = s[x.k]; return Array.isArray(v) ? v.length : !!v; }).length; lg.innerHTML = `${esc(OBS_TPL[sys].title)}${n ? ` <span class="faint" style="font-weight:400">· выбрано ${n}</span>` : ""}`; }
+}
+/* измерения, внесённые из загруженных документов: показываются в дневнике отдельным блоком */
+function obsDocRows(d){
+  const T = d.T, W = d.W; if (T == null) return [];
+  const p = currentPatient(), im = indMap(p), rows = S.entries.filter(e => e.importId && e.values && Object.keys(e.values).length && tOf(e.takenAt) >= T - 72 * H && tOf(e.takenAt) <= W).sort((a, b) => a.takenAt < b.takenAt ? -1 : 1);
+  const by = new Map(); for (const e of rows) { const k = e.takenAt; if (!by.has(k)) by.set(k, {vals:[], file:e.importFile}); const g = by.get(k); for (const [c, v] of Object.entries(e.values)) if (im[c]) g.vals.push(`${im[c].name} ${fmtV(im[c], v)}${im[c].type === "sel" || !im[c].unit ? "" : " " + im[c].unit}`); }
+  const lines = [...by.entries()].map(([t, g]) => `${fDTfull(t)}: ${g.vals.join("; ")}`);
+  const files = [...new Set(rows.map(e => e.importFile).filter(Boolean))];
+  return lines.length ? [files.length ? `Источник: ${files.join(", ")}.` : "", ...lines.slice(-40)].filter(Boolean) : [];
+}
 const sgn = (x, d) => `${x > 0 ? "+" : x < 0 ? "−" : "±"}${fNum(Math.abs(x), d)}`;
 const objLine = g => `${g.g}: ${g.items.map(x => `${x.name} ${x.val}${x.unit ? " " + x.unit : ""}${x.flag ? " " + x.flag : ""}`).join("; ")}.`;
 
@@ -4170,6 +4291,8 @@ function obsForm(p, d, anon){
   const lab8 = join([has(v("pct")) ? `прокальцитонин ${val("pct")} нг/мл${trend("pct", 72) ? " (динамика " + trend("pct", 72) + ")" : ""}` : "", has(v("crp")) ? `СРБ ${val("crp")} мг/л${trend("crp", 72) ? " (динамика " + trend("crp", 72) + ")" : ""}` : "", has(v("glu") ?? v("glucap")) ? `глюкоза ${v("glu") != null ? val("glu") : val("glucap")} ммоль/л` : ""], ", ");
   section("8. ИНТЕГРАЛЬНАЯ ОЦЕНКА ТЯЖЕСТИ", [...sofaLines, ap ? "  " + ap.replace(/[;,.]?\s*нет данных:.*$/, "") + "." : "", lab8 ? lab8[0].toUpperCase() + lab8.slice(1) + "." : ""]);
 
+  section("ДАННЫЕ ИЗ ЗАГРУЖЕННЫХ ДОКУМЕНТОВ (последние 72 ч)", obsDocRows(d));
+
   const sofa = r.sofa ? r.sofa.total : null;
   const known = sofa != null || vaso.length > 0 || vent === 2 || r.news;
   const level = (sofa != null && sofa >= 10) || vaso.length > 0 || vent === 2 ? 0 : (sofa != null && sofa >= 6) || (r.news && r.news.score >= 5) ? 1 : 2;
@@ -4298,8 +4421,9 @@ function obsHTML(){
   o += `<p class="snote" style="margin:0 0 12px;max-width:90ch">Запись текущего осмотра: состояние описывается через шкалы объективного контроля и интерпретацию анализов, показывается динамика, приводятся ориентиры прогноза и предлагаются изменения в листе назначений. Панель объективных данных считает приложение по данным карты, без ИИ. Поля осмотра заполняет врач — незаполненные в дневник не попадают.</p>`;
   o += `<form id="fObs" novalidate><div class="obsgrid"><div class="card obsform">
     <div class="fgrid"><label class="f" style="margin-top:0">Время осмотра<input type="datetime-local" name="o_when" value="${esc(O.when)}"></label><label class="f" style="margin-top:0">Врач<input name="o_by" value="${esc(O.by)}" placeholder="ФИО"></label></div>
-    ${OBS_FIELDS.map(([id, l]) => `<label class="f">${esc(l)}<textarea name="of_${id}" rows="2" maxlength="4000">${esc(O.fields[id] || "")}</textarea></label>`).join("")}
-    <div class="formfoot" style="margin-top:12px"><button class="btn" type="button" data-act="obsTemplate" ${O.busy ? "disabled" : ""}>Собрать по шаблону</button><button class="btn ghost" type="button" data-act="obsClear" ${O.busy ? "disabled" : ""}>Очистить поля</button>${S.sample ? (O.busy ? `<button class="btn" type="button" data-act="obsAiStop">Остановить</button>` : `<button class="btn primary" type="button" data-act="obsAi">Составить дневник (ИИ)</button>`) : `<span class="faint" style="font-size:13px">Составление ИИ доступно, когда страница открыта по ссылке claude.ai; сборка по шаблону работает всегда.</span>`}</div>
+    ${OBS_TPL_ORDER.map(obsTplHTML).join("")}
+    ${OBS_FREE.map(([id, l]) => `<label class="f">${esc(l)}<textarea name="of_${id}" rows="2" maxlength="4000">${esc(O.fields[id] || "")}</textarea></label>`).join("")}
+    <div class="formfoot" style="margin-top:12px"><button class="btn" type="button" data-act="obsTemplate" ${O.busy ? "disabled" : ""}>Собрать по шаблону</button><button class="btn ghost" type="button" data-act="obsClear" ${O.busy ? "disabled" : ""}>Очистить поля</button>${S.sample ? (O.busy ? `<button class="btn" type="button" data-act="obsAiStop">Остановить</button>` : `<button class="btn primary" type="button" data-act="obsAi">Составить дневник (ИИ)</button><button class="btn" type="button" data-act="obsConclusion">Заключение ИИ</button>`) : `<span class="faint" style="font-size:13px">Составление ИИ доступно, когда страница открыта по ссылке claude.ai; сборка по шаблону работает всегда.</span>`}</div>
   </div><div class="card opanel" id="obsPanel">${obsPanelHTML(p)}</div></div>
   <div class="card" id="obsOut" style="margin-top:14px">${obsOutHTML()}</div></form>
   <h3 class="sec">Сохранённые дневники наблюдения</h3><div id="obsSaved">${obsSavedHTML()}</div>`;
@@ -4311,6 +4435,8 @@ function onObsInput(t){
   if (t.name === "o_when") { O.when = t.value; clearTimeout(onObsInput._t); onObsInput._t = setTimeout(refreshObs, 300); }
   else if (t.name === "o_by") O.by = t.value;
   else if (t.name && t.name.startsWith("of_")) O.fields[t.name.slice(3)] = t.value;
+  else if (t.name && t.name.startsWith("ot_")) { const [sys, k] = t.name.slice(3).split("__"); (O.sel[sys] ||= {})[k] = t.value; obsRecompute(sys); const lg = t.closest("fieldset").querySelector("legend"); if (lg) { const n = OBS_TPL[sys].rows.filter(x => { const v = O.sel[sys][x.k]; return Array.isArray(v) ? v.length : !!v; }).length; lg.innerHTML = `${esc(OBS_TPL[sys].title)}${n ? ` <span class="faint" style="font-weight:400">· выбрано ${n}</span>` : ""}`; } }
+  else if (t.name && t.name.startsWith("ox_")) { const sys = t.name.slice(3); O.extra[sys] = t.value; obsRecompute(sys); }
   else if (t.id === "obsText") O.text = t.value;
 }
 const obsCurrentText = () => { const ta = $("#obsText"); return (ta ? ta.value : S.obs?.text) || ""; };
@@ -4333,6 +4459,47 @@ async function runObsAI(){
   }
   if (S.selected === pid) { S.obs.busy = false; S.obs.ctl = null; if (S.view === "obs") renderBody(); }
 }
+const OBS_CONCL = "ЗАКЛЮЧЕНИЕ (ИИ)";
+async function runObsConclusion(){
+  const p = currentPatient(); if (!p || !S.sample || S.obs.busy) return;
+  if (!obsCurrentText().trim()) obsBuild();
+  const pid = p.id, ctl = new AbortController(), d = obsData(p, S.entries, S.obs.when);
+  const cur = obsCurrentText(), at = cur.indexOf(OBS_CONCL), base = (at >= 0 ? cur.slice(0, at) : cur).trimEnd();
+  const prompt = `Ты — врач анестезиолог-реаниматолог. Напиши ЗАКЛЮЧЕНИЕ к дневнику наблюдения пациента ОРИТ по данным ниже. Данные собраны приложением из карты, загруженных документов (температурные листы, листы назначений, анализы) и осмотра врача. Отвечай на русском, обычным текстом без разметки Markdown.
+
+${obsForm(p, d, true)}
+
+АНАЛИЗЫ: ОТКЛОНЕНИЯ
+${d.labs.length ? d.labs.map(x => "- " + x.text).join("\n") : "- нет"}
+
+ДИНАМИКА ЗА 24 И 72 Ч
+${[...d.dynBy[24], ...d.dynBy[72]].map(x => "- " + x).join("\n") || "- нет"}
+
+СТРУКТУРА ЗАКЛЮЧЕНИЯ (пронумерованные пункты):
+1. Состояние и динамика за период: крайне тяжёлое, тяжёлое или тяжёлое стабильное; динамика положительная, отрицательная или без динамики — и за счёт каких показателей.
+2. Ведущие синдромы, обусловливающие тяжесть.
+3. Интерпретация анализов и инструментальных данных: сгруппируй по синдромам, свяжи отклонения между собой.
+4. Предложения по терапии и плану (обследования, консультации, критерии эскалации) — только на основании данных; дозы не придумывай, коррекцию по почкам бери только из строк о коррекции выше и напоминай сверить с инструкцией.
+5. Ориентиры прогноза: только объективные ориентиры по шкалам; вероятность выживания не называй.
+
+ПРАВИЛА
+1. Используй только переданные данные; не приводи чисел, которых в них нет.
+2. Не пиши о параметрах, шкалах, исследованиях и системах, по которым нет данных: никаких «не оценивался», «не описан», «нет данных». Такой пункт пропускай.
+3. Окончательный диагноз не ставь; предложения — для решения лечащего врача.
+4. Объём — не более 350 слов.`;
+  Object.assign(S.obs, {busy:true, ctl, err:"", note:""}); S.obs.text = base; renderBody();
+  try {
+    const {text, truncated} = await S.sample(prompt, {modelTier:"complex", cache:false, signal:ctl.signal,
+      onText:({text}) => { if (S.selected !== pid || !S.obs.busy) return; S.obs.text = base + "\n\n" + OBS_CONCL + "\n" + text; const ta = $("#obsText"); if (ta) ta.value = S.obs.text; }});
+    if (S.selected === pid) { S.obs.text = base + "\n\n" + OBS_CONCL + "\n" + text.trim() + (truncated ? "\n\n(ответ сокращён — допишите недостающее)" : ""); S.obs.src = S.obs.src || "шаблон"; }
+  } catch(e) {
+    if (S.selected === pid) {
+      const map = {cancelled:"", not_granted:"Использование ИИ не разрешено в этом просмотре.", rate_limited:"Слишком много запросов подряд. Повторите через минуту.", prompt_too_large:"Слишком много данных для одного запроса.", refused:"ИИ не смог составить заключение по этим данным.", sampling_disabled:"ИИ отключён для этой страницы.", session_expired:"Сессия истекла — обновите страницу."};
+      S.obs.err = e && e.code in map ? map[e.code] : "Не удалось составить заключение. Попробуйте ещё раз.";
+    }
+  }
+  if (S.selected === pid) { S.obs.busy = false; S.obs.ctl = null; if (S.view === "obs") renderBody(); }
+}
 async function obsSave(){
   const p = currentPatient(), O = S.obs, msg = $("#obsMsg"); if (!p || !O || O.busy) return;
   const text = obsCurrentText().trim(), by = (O.by || "").trim();
@@ -4344,7 +4511,7 @@ async function obsSave(){
   if (new TextEncoder().encode(text).length > 120000) return err("Текст слишком длинный для сохранения.");
   const fields = {}; for (const [id] of OBS_FIELDS) { const v = (O.fields[id] || "").trim(); if (v) fields[id] = v; }
   const entry = {takenAt:O.when, values:{}, obs:{text, fields, src:O.src === "ии" ? "ии" : "шаблон"}, nurse:by, note:"", createdAt:new Date().toISOString()};
-  try { await S.store.addEntry(p.id, entry); S.nurse = by; lsSet("icu-nurse", by); S.obs = {...obsIdle(by), when:O.when, fields:O.fields, win:O.win, note:`Дневник наблюдения за ${fDTfull(entry.takenAt)} сохранён в карту. Поля осмотра оставлены — очистите их перед следующим осмотром.`}; renderBody(); }
+  try { await S.store.addEntry(p.id, entry); S.nurse = by; lsSet("icu-nurse", by); S.obs = {...obsIdle(by), when:O.when, fields:O.fields, sel:O.sel, extra:O.extra, win:O.win, note:`Дневник наблюдения за ${fDTfull(entry.takenAt)} сохранён в карту. Поля осмотра оставлены — очистите их перед следующим осмотром.`}; renderBody(); }
   catch(e) { err(storeErr(e)); }
 }
 async function obsCopy(){
@@ -5085,6 +5252,7 @@ document.addEventListener("click", ev => {
   const jmp = ev.target.closest("[data-jump]");
   if (jmp) { const el = document.getElementById("day-" + jmp.dataset.jump); if (el) el.scrollIntoView({behavior:"smooth", block:"start"}); return; }
   const t = ev.target.closest("button"); if (!t) return;
+  if (t.dataset.osel) return obsSelClick(t.dataset.osel);
   if (t.dataset.pid) return selectPatient(t.dataset.pid);
   if (t.dataset.view) { if (["sum", "course", "dash"].includes(S.view) && t.dataset.view !== S.view) { S.toast = null; S.newKeys = new Set(); } S.view = t.dataset.view; renderTabs(); return renderBody(); }
   if (t.dataset.period) { S.period = t.dataset.period; return renderBody(); }
@@ -5147,8 +5315,9 @@ document.addEventListener("click", ev => {
     case "archClose": return $("#dlgArchive").close();
     case "swUpdate": swBar(""); return S.swReg && S.swReg.waiting && S.swReg.waiting.postMessage("skipWaiting");
     case "obsTemplate": return obsBuild();
-    case "obsClear": if (S.obs && !S.obs.busy) { S.obs.fields = {}; S.obs.when = nowLocal(); S.obs.note = ""; renderBody(); } return;
+    case "obsClear": if (S.obs && !S.obs.busy) { S.obs.fields = {}; S.obs.sel = {}; S.obs.extra = {}; S.obs.when = nowLocal(); S.obs.note = ""; renderBody(); } return;
     case "obsAi": return runObsAI();
+    case "obsConclusion": return runObsConclusion();
     case "obsAiStop": return S.obs && S.obs.ctl && S.obs.ctl.abort();
     case "obsSave": return obsSave();
     case "obsCopy": return obsCopy();

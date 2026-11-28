@@ -1898,7 +1898,7 @@ function normDT(s){
   return {iso, noTime};
 }
 function newImportResult(){ return {values:[], events:[], imaging:[], braden:[], cam:[], risk:[], courses:[], dx:{main:"", comp:[], comorb:[]}, patient:{}, pages:0, files:[], skipped:[]}; }
-function docTypeHint(t){ return t === "diary" ? "\nТИП ДОКУМЕНТА: дневники наблюдения врача. Привязывай каждый показатель к дате и времени того осмотра, в котором он записан. Не превращай словесное описание статуса в числовые значения — извлекай только явно записанные числа.\n" : t === "sheet" ? "\nТИП ДОКУМЕНТА: температурный лист или лист наблюдения. Обычно это таблица, где столбцы — даты (иногда «утро» и «вечер»). Разноси значения по столбцам-датам; утренние измерения относи к 08:00, вечерние — к 20:00 той же даты. Графические отметки без чисел не извлекай.\n" : t === "discharge" ? "\nТИП ДОКУМЕНТА: выписка (выписной эпикриз). Обычно содержит диагнозы, анализы при поступлении, в динамике и при выписке, инструментальные исследования, проведённое лечение с датами, операции и исход — извлеки всё это.\n" : t === "labs" ? "\nТИП ДОКУМЕНТА: бланки результатов лабораторных или инструментальных исследований. Главное — значения с датами забора.\n" : t === "history" ? "\nТИП ДОКУМЕНТА: история болезни (дневники, листы назначений, протоколы, результаты).\n" : ""; }
+function docTypeHint(t){ return t === "diary" ? "\nТИП ДОКУМЕНТА: дневники наблюдения врача. Привязывай каждый показатель к дате и времени того осмотра, в котором он записан. Не превращай словесное описание статуса в числовые значения — извлекай только явно записанные числа.\n" : t === "sheet" ? "\nТИП ДОКУМЕНТА: температурный лист или лист наблюдения. Обычно это таблица, где столбцы — даты (иногда «утро» и «вечер»), а строки — температура, пульс, ЧДД, АД, SpO₂, диурез, жидкость, масса, стул. Разноси значения по столбцам-датам; утренние измерения относи к 08:00, вечерние — к 20:00 той же даты, если время не указано. Если температурная кривая приведена точками на графике с подписанными числами или с делениями шкалы, извлекай только значения, которые можно прочитать однозначно. Графические отметки без чисел не извлекай.\n" : t === "orders" ? "\nТИП ДОКУМЕНТА: лист назначений. Каждое назначение — это курс лечения (courses): препарат, доза, путь введения, кратность, дата начала и дата окончания (если назначение отменено или закончено; иначе stop не указывай). Инфузионные растворы, антибиотики, противогрибковые, вазопрессоры, седативные, анальгетики, антикоагулянты и препараты крови — все как курсы. Для вазопрессоров с указанной скоростью введения дополнительно давай значение в values в мкг/кг/мин с датой и временем. Не придумывай даты и дозы.\n" : t === "discharge" ? "\nТИП ДОКУМЕНТА: выписка (выписной эпикриз). Обычно содержит диагнозы, анализы при поступлении, в динамике и при выписке, инструментальные исследования, проведённое лечение с датами, операции и исход — извлеки всё это.\n" : t === "labs" ? "\nТИП ДОКУМЕНТА: бланки результатов лабораторных или инструментальных исследований. Главное — значения с датами забора.\n" : t === "history" ? "\nТИП ДОКУМЕНТА: история болезни (дневники, листы назначений, протоколы, результаты).\n" : ""; }
 function mergeImport(R, raw, p, file, noPage){
   if (!raw || typeof raw !== "object") return;
   const im = indMap(p), str = (x, n) => typeof x === "string" ? x.trim().slice(0, n) : "";
@@ -3438,7 +3438,7 @@ function openCommentDialog(day, code){
 }
 
 /* ---------- импорт PDF ---------- */
-function openImportDialog(asNew){
+function openImportDialog(asNew, preset){
   const isNew = !!asNew, p = isNew ? {} : currentPatient(); if (!p) return;
   const base = isNew ? [] : S.entries;
   const f = $("#fImport"); let files = [], R = null, ctl = null;
@@ -3447,7 +3447,7 @@ function openImportDialog(asNew){
     ${S.sample ? "" : `<div class="toast crit" id="aiWhy">${aiUnavailableText()} <button class="btn" type="button" data-act="aiRetry" style="margin-left:6px">Проверить снова</button></div>`}
     <label class="drop" id="imDrop"><input type="file" name="pdf" accept=".pdf,.docx,.md,.markdown,.html,.htm,.txt,.csv,.svg,.png,image/png,image/svg+xml,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/html,text/plain" multiple><b>Выберите файлы PDF, Word (.docx), Markdown (.md), HTML, CSV, PNG или SVG</b><span class="faint">или перетащите их сюда; допускается и простой текст (.txt). CSV передаётся таблицей, SVG — своими подписями (текст), PNG — как изображение. Старые .doc, .rtf, .odt, JPEG и другие картинки пересохраните в .docx, .md, .html, PNG или PDF</span></label>
     <div id="imFiles" class="snote"></div>
-    <div class="fgrid" style="margin-top:10px"><label class="f">Тип документа<select name="doctype"><option value="">определить автоматически</option><option value="discharge">выписка (выписной эпикриз)</option><option value="history">история болезни</option><option value="diary">дневники наблюдения</option><option value="sheet">температурный лист или лист наблюдения</option><option value="labs">результаты анализов и исследований</option></select></label><label class="f">Кто вносит<input name="_by" value="${esc(S.nurse)}"></label></div>
+    <div class="fgrid" style="margin-top:10px"><label class="f">Тип документа<select name="doctype"><option value="">определить автоматически</option><option value="discharge">выписка (выписной эпикриз)</option><option value="history">история болезни</option><option value="diary">дневники наблюдения</option><option value="sheet">температурный лист или лист наблюдения</option><option value="orders">лист назначений</option><option value="labs">результаты анализов и исследований</option></select></label><label class="f">Кто вносит<input name="_by" value="${esc(S.nurse)}"></label></div>
     <div class="card" style="margin:10px 0 0;padding:10px 14px">
       <label class="chk"><input type="checkbox" name="deid" checked><span><b>Обезличить текст перед отправкой в ИИ</b> — в браузере убираются ФИО, ИИН, телефоны, e-mail, адреса, номера полиса, паспорта и удостоверения. Даты, № истории болезни, пол, возраст, масса, рост и клинические данные сохраняются — без них не рассчитать шкалы и хронологию.</span></label>
       <label class="chk"><input type="checkbox" name="useimg" checked><span>Анализировать сканы и изображения (страницы PDF без текста, картинки в Word, файлы PNG и SVG без текста). <span class="crit-t">Изображения и сканы обезличить нельзя</span> — если на них есть персональные данные, снимите галочку.</span></label>
@@ -3458,6 +3458,7 @@ function openImportDialog(asNew){
     <div class="progress" hidden id="imProg"><i id="imBar"></i></div>
     <div id="imReview"></div><span class="msg err" id="imMsg"></span>
     <div class="foot"><button class="btn ghost" value="cancel" formnovalidate>Закрыть</button><button class="btn primary" type="submit" value="ok" id="imSave" disabled>Внести в карту</button></div>`;
+  if (preset && [...f.doctype.options].some(o => o.value === preset)) f.doctype.value = preset;
   const input = f.pdf, drop = $("#imDrop"), status = t => { $("#imStatus").textContent = t; };
   const setFiles = list => { const all = [...list]; files = all.filter(x => isPdf(x) || isDocx(x) || isText(x) || isPng(x)); const rej = all.filter(x => !files.includes(x));
     $("#imFiles").innerHTML = (files.length ? esc(files.map(x => `${x.name} (${fNum(x.size / 1048576, 1)} МБ)`).join("; ")) : "") + (rej.length ? `<div class="crit-t">Не принимаются: ${esc(rej.map(x => x.name).join(", "))} — пересохраните в .docx, .md, .html, .csv, .png, .svg или PDF (старый формат .doc, а также .rtf, .odt и изображения других форматов не поддерживаются).</div>` : "");
@@ -3887,7 +3888,10 @@ function addHTML(){
   const field = i => i.type === "sel"
     ? `<label class="f field" data-code="${i.code}">${esc(i.name)}<span class="inwrap"><select name="v_${i.code}"><option value="">—</option>${i.opts.map((o, k) => { const val = i.vals ? i.vals[k] : k; return `<option value="${val}" ${S.draft[i.code] != null && S.draft[i.code] !== "" && String(S.draft[i.code]) === String(val) ? "selected" : ""}>${esc(o)}</option>`; }).join("")}</select></span><span class="hint"></span></label>`
     : `<label class="f field" data-code="${i.code}">${esc(i.name)}<span class="inwrap"><input inputmode="decimal" name="v_${i.code}" value="${esc(S.draft[i.code] ?? "")}" autocomplete="off"><span class="unit">${esc(i.unit)}</span></span><span class="hint"></span></label>`;
-  return `<form id="fEntry" novalidate>
+  return `<div class="card" id="addDocs"><b>Добавить из документа</b>
+      <p class="faint" style="font-size:13px;margin:4px 0 10px">Загрузите файл (PDF, Word, Markdown, HTML, CSV, PNG, SVG) — приложение извлечёт данные, покажет их на проверку и внесёт в карту после вашего подтверждения.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn" type="button" data-act="importDoc" data-doctype="sheet">Температурный лист</button><button class="btn" type="button" data-act="importDoc" data-doctype="orders">Лист назначений</button><button class="btn" type="button" data-act="importDoc" data-doctype="labs">Анализы</button><button class="btn ghost" type="button" data-act="importDoc" data-doctype="">Другой документ</button></div></div>
+  <form id="fEntry" novalidate>
     <div class="card"><div class="fgrid">
       <label class="f">Время измерения или забора<input type="datetime-local" name="when" value="${esc(S.draftWhen)}"></label>
       <label class="f">Кто вносит<input type="text" name="nurse" value="${esc(S.nurse)}" placeholder="ФИО медсестры / медбрата" autocomplete="name"></label>
@@ -5124,6 +5128,7 @@ document.addEventListener("click", ev => {
     case "print": S.open = new Set(DERIVED.concat(AGG, DEFAULT_IND, SCALE_IND).map(i => i.code)); renderBody(); return setTimeout(() => window.print(), 50);
     case "aiRun": return runAI();
     case "importPdf": return openImportDialog();
+    case "importDoc": return openImportDialog(false, t.dataset.doctype);
     case "newEvent": return openEventDialog(null);
     case "newComment": return openCommentDialog(null, null);
     case "retroRun": return runRetroAI();

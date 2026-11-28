@@ -3992,146 +3992,173 @@ function obsPanelHTML(p){
   return o + `<p class="disc">Панель считает приложение по данным карты, без ИИ.</p>`;
 }
 
-/* Дневник динамического наблюдения врача анестезиолога-реаниматолога: форма из 11 разделов, заполняется приложением по внесённым данным.
-   Поля, которых в карте нет (осмотр, зрачки, аускультация и т. п.), остаются прочерками либо берутся из текстовых полей врача. */
+/* Дневник динамического наблюдения врача анестезиолога-реаниматолога: 11 разделов формы.
+   В записи попадает только то, что есть в карте или внесено врачом: параметры без данных, неоценённые шкалы и пустые разделы не выводятся. */
 function obsForm(p, d, anon){
-  const O = S.obs, r = d.r, st = r.st || {}, im = indMap(p), T = d.T, W = d.W, B = "____";
+  const O = S.obs, r = d.r, st = r.st || {}, im = indMap(p), T = d.T, W = d.W;
   const ents = S.entries.filter(e => tOf(e.takenAt) <= W), sorted = sortAsc(ents), dayW = toLocalDate(W);
   const v = c => st[c]?.v, F = id => (O.fields[id] || "").trim();
-  const num = (c, x) => x == null ? B : fNum(x, im[c]?.d ?? 1);
-  const val = c => v(c) == null ? B : fmtV(im[c], v(c));
-  const cb = (on, t) => ((on ? "☒" : "☐") + " " + (t || "")).trim();
+  const has = x => x != null && x !== "" && !(typeof x === "number" && isNaN(x));
+  const num = (c, x) => fNum(x, im[c]?.d ?? 1);
+  const val = c => has(v(c)) ? fmtV(im[c], v(c)) : null;
+  const it = (label, x, unit) => has(x) ? `${label} ${x}${unit ? " " + unit : ""}` : null;
   const ser = (c, h) => T == null ? [] : seriesOf(sorted, c, T - h * H, T);
   const arrow = (a, b) => b > a ? "↑" : b < a ? "↓" : "→";
-  const trend = (c, h) => { const s = ser(c, h); if (s.length < 2) return ""; const a = s[0].v, b = s[s.length - 1].v; return `${num(c, a)} → ${num(c, b)} ${arrow(a, b)}`; };
+  const trend = (c, h) => { const s = ser(c, h); if (s.length < 2) return null; const a = s[0].v, b = s[s.length - 1].v; return `${num(c, a)} → ${num(c, b)} ${arrow(a, b)}`; };
   const prev = c => { const s = ser(c, 72); return s.length >= 2 ? s[s.length - 2] : null; };
-  const L = [], sec = t => L.push("", t);
+  const join = (a, sep) => a.filter(Boolean).join(sep || ". ");
   const g = v("gcs"), avpu = v("avpu"), rass = v("rass"), vent = v("vent"), o2 = v("o2"), map = r.der?._map, bal = fluidAt(sorted, T ?? W, 24, p);
   const w = Number(p.weight) || null, a = d.head.age;
   const medList = (p.meds || []).map(m => ({name:m.name, dose:m.dose, route:m.route, freq:m.freq, start:(m.start || "").slice(0, 10) || dayW}));
   const active = medList.concat(allCourses(p, ents).filter(c => !c.current)).filter(c => c.start <= dayW && (!c.stop || c.stop >= dayW));
   const byCls = k => active.filter(c => drugClass(c.name)[0] === k);
   const dz = c => [c.name, c.dose, c.route, c.freq].filter(Boolean).join(" ");
-  const sinceDay = c => Math.floor((dayStartT(dayW) - dayStartT(c.start)) / (24 * H)) + 1;
+  const dayNo = t0 => Math.floor((dayStartT(dayW) - dayStartT(t0)) / (24 * H)) + 1;
   const rs = renalStatus(p, ents), egfr = rs.egfr != null ? fNum(rs.egfr, 0) : (rs.crcl != null ? fNum(rs.crcl, 0) : null);
   const vaso = ["norad", "adr", "dopa", "dobu"].filter(c => (v(c) || 0) > 0);
   const lastLac = v("lac"), pl = prev("lac");
-  const clear = lastLac != null && pl && pl.v > 0 ? (pl.v - lastLac) / pl.v * 100 : null;
+  const clear = has(lastLac) && pl && pl.v > 0 ? (pl.v - lastLac) / pl.v * 100 : null;
   const shock = vaso.length > 0 || (map != null && map < 65 && (lastLac ?? 0) > 2);
+  const shock0 = shock ? (sorted.find(e => ["norad", "adr", "dopa"].some(c => (e.values?.[c] || 0) > 0)) || {}).takenAt : null;
   const abx = byCls("abx").concat(byCls("afung")), abx0 = abx.length ? abx.reduce((m, c) => c.start < m ? c.start : m, abx[0].start) : null;
   const tAll = ser("temp", 24), tMin = tAll.length ? Math.min(...tAll.map(x => x.v)) : null, tMax = tAll.length ? Math.max(...tAll.map(x => x.v)) : null;
-  const shock0 = shock ? (sorted.find(e => ["norad", "adr", "dopa"].some(c => (e.values?.[c] || 0) > 0)) || {}).takenAt : null;
   const braden = latestScale(ents, "braden"), cam = latestScale(ents, "camicu");
   const aki = T != null ? akiStage(sorted, T) : null;
   const sedOn = byCls("sed").length > 0 || (rass != null && rass <= -1);
   const noContact = (g != null && g < 13) || (rass != null && rass <= -2) || vent === 2;
+  const out = [];
+  const section = (title, lines) => { const l = lines.filter(Boolean); if (l.length) out.push("", title, ...l); };
 
-  L.push("ДНЕВНИК ДИНАМИЧЕСКОГО НАБЛЮДЕНИЯ врача анестезиолога-реаниматолога", "Кратность записей: при септическом шоке — не реже 1 раза в 3 часа и при каждом изменении состояния.",
-    "Заполнено программой по данным карты; прочерки — сведения, которых в карте нет (их вносит врач).");
-  sec("ПАСПОРТНАЯ ЧАСТЬ ЗАПИСИ");
-  L.push(`Дата: ${fDate(O.when)}. Время осмотра: ${String(O.when).slice(11, 16)}.`,
-    `Сутки в ОРИТ: ${d.head.icuDay ?? B}. Сутки болезни: ${B}${d.head.day ? ` (сутки госпитализации: ${d.head.day})` : ""}. Сутки шока: ${shock0 ? Math.floor((dayStartT(dayW) - dayStartT(shock0)) / (24 * H)) + 1 : B}. Сутки АБТ: ${abx0 ? Math.floor((dayStartT(dayW) - dayStartT(abx0)) / (24 * H)) + 1 : B}.`,
-    `ФИО пациента: ${anon ? "не передаётся" : p.name || B}. Возраст: ${a !== "" ? a : B}. Масса тела: ${w ? fNum(w, 1) : B} кг. Рост: ${p.height ? p.height : B} см. № карты: ${anon ? "не передаётся" : p.card || B}.`,
-    `Диагноз (осн./осл.): ${[p.dx, p.dxComp && "осл.: " + p.dxComp, p.dxComorb && "сопутств.: " + p.dxComorb].filter(Boolean).join("; ") || "см. лист диагноза"}.`);
+  out.push("ДНЕВНИК ДИНАМИЧЕСКОГО НАБЛЮДЕНИЯ врача анестезиолога-реаниматолога");
+  section("ПАСПОРТНАЯ ЧАСТЬ ЗАПИСИ", [
+    join([`Дата: ${fDate(O.when)}`, `время осмотра: ${String(O.when).slice(11, 16)}`], ", ") + ".",
+    join([d.head.icuDay ? `Сутки в ОРИТ: ${d.head.icuDay}` : "", d.head.day ? `сутки госпитализации: ${d.head.day}` : "", shock0 ? `сутки шока: ${dayNo(shock0)}` : "", abx0 ? `сутки АБТ: ${dayNo(abx0)}` : ""], ", ") + (d.head.icuDay || d.head.day || shock0 || abx0 ? "." : ""),
+    join([!anon && p.name ? `ФИО пациента: ${p.name}` : "", a !== "" ? `возраст: ${a}` : "", w ? `масса тела: ${fNum(w, 1)} кг` : "", p.height ? `рост: ${p.height} см` : "", !anon && p.card ? `№ карты: ${p.card}` : ""], ", ") + ".",
+    join([p.dx, p.dxComp && "осл.: " + p.dxComp, p.dxComorb && "сопутств.: " + p.dxComorb], "; ") ? "Диагноз (осн./осл.): " + join([p.dx, p.dxComp && "осл.: " + p.dxComp, p.dxComorb && "сопутств.: " + p.dxComorb], "; ") + "." : ""
+  ].map(x => x === "." ? "" : x));
 
-  sec("1. ЖАЛОБЫ (активно и при целенаправленном расспросе)");
-  L.push(`${cb(false, "предъявляет самостоятельно")}   ${cb(false, "при активном расспросе")}   ${cb(noContact, "не предъявляет ввиду тяжести состояния / седации / энцефалопатии")}${noContact ? ` — причина: ${[vent === 2 ? "ИВЛ" : "", rass != null && rass <= -2 ? "седация, RASS " + fmtV(im.rass, rass) : "", g != null && g < 13 ? "ШКГ " + g : ""].filter(Boolean).join(", ")}` : ""}`);
-  L.push(F("complaints") ? "Со слов пациента / по осмотру: " + F("complaints") : `Слабость, одышка, озноб, тошнота, жажда, снижение диуреза — по расспросу врача: ${B}.`);
-  L.push(`Боль: ${v("pain") == null ? "☐ нет ☐ есть — локализация ____, характер ____, ВАШ ____ /10" : v("pain") === 0 ? "☒ нет (ВАШ 0/10)" : `☒ есть, ВАШ ${num("pain", v("pain"))}/10; локализация и характер — ${B}`}.`);
+  const pain = v("pain");
+  section("1. ЖАЛОБЫ", [
+    noContact ? "Жалоб не предъявляет ввиду тяжести состояния: " + join([vent === 2 ? "ИВЛ" : "", rass != null && rass <= -2 ? "седация, RASS " + fmtV(im.rass, rass) : "", g != null && g < 13 ? "ШКГ " + g : ""], ", ") + "." : "",
+    F("complaints"),
+    has(pain) ? `Боль по ВАШ ${num("pain", pain)}/10.` : ""
+  ]);
 
-  sec("2. СОЗНАНИЕ И НЕВРОЛОГИЧЕСКИЙ СТАТУС");
   const cons = g != null ? (g >= 15 ? 0 : g >= 13 ? 1 : g >= 9 ? 2 : 3) : avpu != null ? [0, 1, 2, 2, 3][avpu] : null;
-  L.push(`Сознание: ${["ясное", "оглушение", "сопор", "кома"].map((t, i) => cb(cons === i, t)).join(" ")}${avpu != null ? ` (ACVPU: ${fmtV(im.avpu, avpu)})` : ""}. Шкала Глазго: ${g != null ? g + " баллов" : B} (E __ V __ M __)${vent === 2 ? " / FOUR: ____ баллов (при интубации)" : ""}.`);
-  L.push(`Седация: ${cb(!sedOn, "нет")} ${cb(sedOn, "да")}${sedOn ? ` — препарат: ${byCls("sed").map(c => c.name).join(", ") || B}` : ""}; RASS: ${rass != null ? fmtV(im.rass, rass) : B}${p.rassTarget !== "" && p.rassTarget != null ? ` (цель ${fmtV(im.rass, Number(p.rassTarget))})` : ""}.`);
-  L.push(`Делирий (CAM-ICU): ${cam ? `${cb(cam.score === 0, "нет")} ${cb(cam.score > 0, "да")} (оценка ${fDT(cam.at)})` : "☐ нет ☐ да — не оценивался"}.`);
-  L.push(F("neuro") ? "Зрачки, менингеальные знаки, очаговая симптоматика: " + F("neuro") : "Зрачки: D __ S __, фотореакция ____. Менингеальные знаки: ☐ нет ☐ есть. Очаговая симптоматика: ☐ нет ☐ есть ____");
+  section("2. СОЗНАНИЕ И НЕВРОЛОГИЧЕСКИЙ СТАТУС", [
+    cons != null ? `Сознание: ${["ясное", "оглушение", "сопор", "кома"][cons]}${avpu != null ? ` (ACVPU: ${fmtV(im.avpu, avpu)})` : ""}.` : "",
+    g != null ? `Шкала Глазго: ${g} баллов.` : "",
+    sedOn ? `Седация${byCls("sed").length ? ": " + byCls("sed").map(c => c.name).join(", ") : ""}${rass != null ? `${byCls("sed").length ? ", " : ": "}RASS ${fmtV(im.rass, rass)}` : ""}${p.rassTarget !== "" && p.rassTarget != null && rass != null ? ` (цель ${fmtV(im.rass, Number(p.rassTarget))})` : ""}.` : rass != null ? `RASS: ${fmtV(im.rass, rass)}.` : "",
+    cam ? `Делирий (CAM-ICU): ${cam.score === 0 ? "нет" : "да"}.` : "",
+    F("neuro")
+  ]);
 
-  sec("3. КОЖНЫЕ ПОКРОВЫ И МИКРОЦИРКУЛЯЦИЯ");
-  L.push(F("skin") ? F("skin") : "Цвет: ☐ бледные ☐ обычные ☐ мраморность (Mottling score ____ /5) ☐ акроцианоз ☐ иктеричность. Температура на ощупь: ☐ тёплые ☐ холодные конечности. Капиллярное наполнение: ____ сек (N ≤ 3). Геморрагический синдром: ☐ нет ☐ петехии ☐ экхимозы ☐ кровоточивость мест инъекций. Отёки: ☐ нет ☐ есть.");
-  L.push(`Пролежни (шкала Braden ${braden ? braden.score + ", оценка " + fDT(braden.at) : B}): ☐ нет ☐ есть. T тела: ${v("temp") != null ? num("temp", v("temp")) : B} °C (мин/макс за 24 ч: ${tMin != null ? num("temp", tMin) : B} / ${tMax != null ? num("temp", tMax) : B}).`);
+  section("3. КОЖНЫЕ ПОКРОВЫ И МИКРОЦИРКУЛЯЦИЯ", [
+    F("skin"),
+    braden ? `Шкала Braden: ${braden.score}.` : "",
+    has(v("temp")) ? `T тела: ${num("temp", v("temp"))} °C${tAll.length > 1 ? ` (мин/макс за 24 ч: ${num("temp", tMin)} / ${num("temp", tMax)})` : ""}.` : ""
+  ]);
 
-  sec("4. СИСТЕМА ДЫХАНИЯ");
-  const br = vent === 2 ? 3 : vent === 1 ? 2 : o2 === 1 ? 1 : (vent != null || o2 != null) ? 0 : null;
-  L.push(`Дыхание: ${["спонтанное", "О2-инсуффляция", "НИВЛ", "ИВЛ"].map((t, i) => cb(br === i, t)).join(" ")}${o2 === 1 && vent !== 2 ? ` (FiO₂ ${v("fio2") != null ? num("fio2", v("fio2")) + " %" : B}; поток ____ л/мин через ____)` : ""}.`);
-  L.push(`ЧДД ${val("rr")} /мин. SpO₂ ${val("spo2")} % (FiO₂ ${v("fio2") != null ? num("fio2", v("fio2")) : o2 === 0 ? "21" : B}). PaO₂/FiO₂ = ${r.der?._pf != null ? fNum(r.der._pf, 0) : B}${v("po2") != null ? ` (PaO₂ ${num("po2", v("po2"))}; pCO₂ ${val("pco2")})` : ""}.`);
-  if (vent === 2 || vent === 1) L.push(`Режим ИВЛ: ____, Vt ${val("vt")} мл, PEEP ${val("peep")}, Ppeak ${val("ppeak")}, Pplat ${val("pplat")}${r.der?._dp != null ? `, движущее давление ${fNum(r.der._dp, 0)}` : ""}${r.der?._vtkg != null ? `, Vt ${fNum(r.der._vtkg, 1)} мл/кг ДМТ` : ""}, FiO₂ ${val("fio2")}.`);
-  L.push(F("resp") ? "Аускультация, мокрота/санация, плевральный дренаж: " + F("resp") : "Аускультация: ____. Мокрота/санация: ____. Плевральный дренаж: ☐ нет ☐ да — отделяемое ____ мл.");
+  const br = vent === 2 ? "ИВЛ" : vent === 1 ? "НИВЛ или высокопоточная оксигенация" : o2 === 1 ? "кислородная поддержка" : (vent === 0 || o2 === 0) ? "спонтанное" : null;
+  const pf = r.der?._pf;
+  section("4. СИСТЕМА ДЫХАНИЯ", [
+    br ? `Дыхание: ${br}${o2 === 1 && vent !== 2 && has(v("fio2")) ? `, FiO₂ ${num("fio2", v("fio2"))} %` : ""}.` : "",
+    join([it("ЧДД", val("rr"), "/мин"), it("SpO₂", val("spo2"), "%") && it("SpO₂", val("spo2"), "%") + (has(v("fio2")) ? ` (FiO₂ ${num("fio2", v("fio2"))})` : ""), has(pf) ? `PaO₂/FiO₂ = ${fNum(pf, 0)}` : "", it("PaO₂", val("po2"), "мм рт. ст."), it("pCO₂", val("pco2"), "мм рт. ст.")], ", ") + (has(v("rr")) || has(v("spo2")) || has(pf) || has(v("po2")) ? "." : ""),
+    (vent === 2 || vent === 1) ? (join([it("Vt", val("vt"), "мл"), it("PEEP", val("peep")), it("Ppeak", val("ppeak")), it("Pplat", val("plat") ?? val("pplat")), r.der?._dp != null ? `движущее давление ${fNum(r.der._dp, 0)}` : "", r.der?._vtkg != null ? `Vt ${fNum(r.der._vtkg, 1)} мл/кг ДМТ` : ""], ", ") ? "Параметры ИВЛ: " + join([it("Vt", val("vt"), "мл"), it("PEEP", val("peep")), it("Ppeak", val("ppeak")), it("Pplat", val("pplat")), r.der?._dp != null ? `движущее давление ${fNum(r.der._dp, 0)}` : "", r.der?._vtkg != null ? `Vt ${fNum(r.der._vtkg, 1)} мл/кг ДМТ` : ""], ", ") + "." : "") : "",
+    F("resp")
+  ]);
 
-  sec("5. ГЕМОДИНАМИКА (ключевой раздел при шоке)");
-  L.push(`АД: ${val("sbp")} / ${val("dbp")} мм рт. ст., АДср (MAP): ${map != null ? fNum(map, 0) : B} мм рт. ст. (цель ≥ 65)${map != null && map < 65 ? " — НИЖЕ ЦЕЛИ" : ""}. ЧСС ${val("hr")} /мин, ритм: ____. ЦВД: ____ мм вод. ст.`);
-  if (vaso.length) { L.push("ВАЗОПРЕССОРЫ / ИНОТРОПЫ:"); vaso.forEach(c => { const s = ser(c, 24), t = s.length >= 2 ? (s[s.length - 1].v > s[0].v ? "↑" : s[s.length - 1].v < s[0].v ? "↓" : "без изменений") : "нет повторных измерений"; L.push(`  ${im[c].name} ${num(c, v(c))} ${im[c].unit} (динамика за 24 ч: ${t}${s.length >= 2 ? `, с ${num(c, s[0].v)} до ${num(c, s[s.length - 1].v)}` : ""}).`); }); L.push("  Попытка снижения дозы: ☐ предпринята — результат ____ ☐ не показана."); }
-  else L.push("ВАЗОПРЕССОРЫ / ИНОТРОПЫ: не применяются.");
-  L.push(`Лактат: ${lastLac != null ? num("lac", lastLac) : B} ммоль/л (предыдущий ${pl ? num("lac", pl.v) + ", " + fDT(pl.t) : B}) — клиренс лактата ${clear != null ? fNum(clear, 0) + " %" : B}. ScvO₂: ____ %.`);
-  if (F("cardio")) L.push("Осмотр: " + F("cardio"));
+  const vl = vaso.map(c => { const s = ser(c, 24), t = s.length >= 2 ? `, динамика за 24 ч: ${s[s.length - 1].v > s[0].v ? "↑" : s[s.length - 1].v < s[0].v ? "↓" : "без изменений"} (с ${num(c, s[0].v)} до ${num(c, s[s.length - 1].v)})` : ""; return `${im[c].name} ${num(c, v(c))} ${im[c].unit}${t}`; });
+  section("5. ГЕМОДИНАМИКА", [
+    join([has(v("sbp")) && has(v("dbp")) ? `АД ${val("sbp")}/${val("dbp")} мм рт. ст.` : it("АД систолическое", val("sbp"), "мм рт. ст."), has(map) ? `АДср (MAP) ${fNum(map, 0)} мм рт. ст.${map < 65 ? " — ниже цели 65" : ""}` : "", it("ЧСС", val("hr"), "/мин")], ", ") ? join([has(v("sbp")) && has(v("dbp")) ? `АД ${val("sbp")}/${val("dbp")} мм рт. ст.` : it("АД систолическое", val("sbp"), "мм рт. ст."), has(map) ? `АДср (MAP) ${fNum(map, 0)} мм рт. ст.${map < 65 ? " — ниже цели 65" : ""}` : "", it("ЧСС", val("hr"), "/мин")], ", ") + "." : "",
+    vl.length ? "Вазопрессоры / инотропы: " + vl.join("; ") + "." : "",
+    has(lastLac) ? `Лактат ${num("lac", lastLac)} ммоль/л${pl ? ` (предыдущий ${num("lac", pl.v)}, ${fDT(pl.t)})` : ""}${clear != null ? `, клиренс лактата ${fNum(clear, 0)} %` : ""}.` : "",
+    F("cardio")
+  ]);
 
-  sec("6. ОРГАНЫ ПИЩЕВАРЕНИЯ");
-  L.push(F("abd") ? F("abd") : "Язык: ____. Живот: ☐ мягкий ☐ вздут ☐ болезненный. Перистальтика: ☐ активная ☐ ослаблена ☐ отсутствует. Питание: ☐ самостоятельное ☐ зондовое ☐ парентеральное — объём/усвоение ____. Стул: ____.");
-  L.push(`Печень/селезёнка: ${B} (с учётом данных УЗИ). Лабораторно: билирубин ${val("bil")} мкмоль/л, АЛТ ${val("alt")}, АСТ ${val("ast")}, альбумин ${val("alb")}.${byCls("nutr").length ? " Питание по листу назначений: " + byCls("nutr").map(dz).join("; ") + "." : ""}`);
+  const nutr = byCls("nutr");
+  section("6. ОРГАНЫ ПИЩЕВАРЕНИЯ", [
+    F("abd"),
+    join([it("билирубин", val("bil"), "мкмоль/л"), it("АЛТ", val("alt"), "Ед/л"), it("АСТ", val("ast"), "Ед/л"), it("альбумин", val("alb"), "г/л")], ", ") ? "Лабораторно: " + join([it("билирубин", val("bil"), "мкмоль/л"), it("АЛТ", val("alt"), "Ед/л"), it("АСТ", val("ast"), "Ед/л"), it("альбумин", val("alb"), "г/л")], ", ") + "." : "",
+    nutr.length ? "Питание по листу назначений: " + nutr.map(dz).join("; ") + "." : ""
+  ]);
 
-  sec("7. МОЧЕВЫДЕЛИТЕЛЬНАЯ СИСТЕМА И ВОДНЫЙ БАЛАНС");
   const rate = bal && bal.nUr && bal.spanH > 0 && w ? bal.urine / bal.spanH / w : null;
-  L.push(`Мочеиспускание: ☐ самостоятельное ☐ катетер. Диурез за период наблюдения: ${bal && bal.nUr ? fNum(bal.urine, 0) + " мл за " + fNum(bal.spanH, 0) + " ч" : v("diur24") != null ? fNum(v("diur24"), 0) + " мл/сут (внесён вручную)" : B}, темп: ${rate != null ? fNum(rate, 2) : B} мл/кг/ч (N ≥ 0,5)${rate != null && rate < 0.5 ? " — НИЖЕ НОРМЫ" : ""}.`);
-  L.push(`Стадия ОПП по KDIGO: ${[["нет", !aki && ser("crea", 168).length >= 2], ["1", aki?.stage === 1], ["2", aki?.stage === 2], ["3", aki?.stage === 3]].map(([t, on]) => cb(on, t)).join(" ")}. Креатинин: ${val("crea")} мкмоль/л${trend("crea", 72) ? " (динамика " + trend("crea", 72) + ")" : ""}, мочевина ${val("urea")} ммоль/л${egfr ? `; СКФ/клиренс ${egfr} мл/мин` : ""}.`);
-  L.push(`ВОДНЫЙ БАЛАНС за сутки: введено ${bal && bal.nIn ? fNum(bal.in, 0) : B} мл / выведено ${bal && (bal.nUr || bal.nOther) ? fNum(bal.out, 0) : B} мл / баланс: ${bal ? fNum(bal.bal, 0) : B} мл.${bal && bal.insens != null ? ` С неощутимыми потерями (оценка): ${fNum(bal.balc, 0)} мл.` : ""}`);
+  const kd = aki ? `стадия ОПП по KDIGO: ${aki.stage}` : ser("crea", 168).length >= 2 ? "ОПП по KDIGO не выявлено" : "";
+  const crT = trend("crea", 72);
   const rrt = p.rrt && p.rrt !== "no";
-  L.push(`ЗПТ (гемодиализ/CRRT): ${cb(!rrt, "не показана")} ${cb(false, "показана")} ${cb(rrt, "проводится")}.`);
+  section("7. МОЧЕВЫДЕЛИТЕЛЬНАЯ СИСТЕМА И ВОДНЫЙ БАЛАНС", [
+    bal && bal.nUr ? `Диурез за ${fNum(bal.spanH, 0)} ч: ${fNum(bal.urine, 0)} мл${rate != null ? `, темп ${fNum(rate, 2)} мл/кг/ч${rate < 0.5 ? " — ниже 0,5" : ""}` : ""}.` : has(v("diur24")) ? `Диурез за сутки ${fNum(v("diur24"), 0)} мл.` : "",
+    join([kd, has(v("crea")) ? `креатинин ${val("crea")} мкмоль/л${crT ? " (динамика " + crT + ")" : ""}` : "", it("мочевина", val("urea"), "ммоль/л"), egfr ? `СКФ/клиренс ${egfr} мл/мин` : ""], ", ") ? join([kd, has(v("crea")) ? `креатинин ${val("crea")} мкмоль/л${crT ? " (динамика " + crT + ")" : ""}` : "", it("мочевина", val("urea"), "ммоль/л"), egfr ? `СКФ/клиренс ${egfr} мл/мин` : ""], ", ") + "." : "",
+    bal && (bal.nIn || bal.nUr || bal.nOther) ? `Водный баланс за сутки: введено ${fNum(bal.in, 0)} мл, выведено ${fNum(bal.out, 0)} мл, баланс ${bal.bal > 0 ? "+" : ""}${fNum(bal.bal, 0)} мл.` : "",
+    rrt ? "ЗПТ проводится." : ""
+  ]);
 
-  sec("8. ИНТЕГРАЛЬНАЯ ОЦЕНКА ТЯЖЕСТИ");
+  const sofaLines = [];
   if (r.sofa) {
-    SOFA_SYS.forEach(([k, n]) => { const x = r.sofa.parts[k]; L.push(`  ${n}: ${x ? x.src : "нет данных"} — ${x ? x.p : B} балл.`); });
-    L.push(`  ИТОГО SOFA ${r.sofa.total} (динамика: пред. ${r.sofaD ? r.sofaD.base.total : B}${r.sofaD ? `, изменение ${sgn(r.sofaD.delta, 0)}` : ""})${r.sofa.missing.length ? `; нет данных по системам: ${r.sofa.missing.join(", ").toLowerCase()} — итог может быть занижен` : ""}.`);
-  } else L.push("  SOFA: нет данных за 24 ч.");
-  { const ap = d.scales.find(x => /^APACHE II/.test(x)); if (ap) L.push("  " + ap + "."); }
-  L.push(`Прокальцитонин: ${val("pct")} нг/мл${trend("pct", 72) ? " (динамика " + trend("pct", 72) + ")" : ""}. СРБ: ${val("crp")} мг/л${trend("crp", 72) ? " (динамика " + trend("crp", 72) + ")" : ""}. Глюкоза: ${v("glu") != null ? val("glu") : val("glucap")} ммоль/л (цель 6–10).`);
+    SOFA_SYS.forEach(([k, n]) => { const x = r.sofa.parts[k]; if (x) sofaLines.push(`  ${n}: ${x.src} — ${x.p} ${x.p === 1 ? "балл" : x.p >= 2 && x.p <= 4 ? "балла" : "баллов"}.`); });
+    sofaLines.push(`  ИТОГО SOFA ${r.sofa.total}${r.sofaD ? ` (пред. ${r.sofaD.base.total}, изменение ${sgn(r.sofaD.delta, 0)})` : ""}.`);
+  }
+  const ap = d.scales.find(x => /^APACHE II \d/.test(x));
+  const lab8 = join([has(v("pct")) ? `прокальцитонин ${val("pct")} нг/мл${trend("pct", 72) ? " (динамика " + trend("pct", 72) + ")" : ""}` : "", has(v("crp")) ? `СРБ ${val("crp")} мг/л${trend("crp", 72) ? " (динамика " + trend("crp", 72) + ")" : ""}` : "", has(v("glu") ?? v("glucap")) ? `глюкоза ${v("glu") != null ? val("glu") : val("glucap")} ммоль/л` : ""], ", ");
+  section("8. ИНТЕГРАЛЬНАЯ ОЦЕНКА ТЯЖЕСТИ", [...sofaLines, ap ? "  " + ap.replace(/[;,.]?\s*нет данных:.*$/, "") + "." : "", lab8 ? lab8[0].toUpperCase() + lab8.slice(1) + "." : ""]);
 
-  sec("9. ОЦЕНКА ДИНАМИКИ И ИНТЕРПРЕТАЦИЯ");
-  const sofa = r.sofa ? r.sofa.total : null, crit = sofa != null && sofa >= 10 || vaso.length > 0 || vent === 2;
-  const level = crit ? 0 : sofa != null && sofa >= 6 || (r.news && r.news.score >= 5) ? 1 : 2;
-  L.push(`Состояние (предложено программой по SOFA, поддержке органов и шкалам; решение за врачом): ${["крайне тяжёлое", "тяжёлое", "тяжёлое стабильное"].map((t, i) => cb(level === i, t)).join(" ")}.`);
+  const sofa = r.sofa ? r.sofa.total : null;
+  const known = sofa != null || vaso.length > 0 || vent === 2 || r.news;
+  const level = (sofa != null && sofa >= 10) || vaso.length > 0 || vent === 2 ? 0 : (sofa != null && sofa >= 6) || (r.news && r.news.score >= 5) ? 1 : 2;
   const pro = [], con = [];
   if (r.sofaD) { if (r.sofaD.delta <= -2) pro.push(`SOFA ${r.sofaD.base.total} → ${r.sofaD.cur.total}`); else if (r.sofaD.delta >= 2) con.push(`SOFA ${r.sofaD.base.total} → ${r.sofaD.cur.total}${r.sofaD.inc.length ? " (" + r.sofaD.inc.join(", ") + ")" : ""}`); }
-  const chg = (c, goodDown, nm) => { const s = ser(c, 24); if (s.length < 2) return; const a0 = s[0].v, b0 = s[s.length - 1].v; if (Math.abs(b0 - a0) < 1e-9 || (a0 && Math.abs(b0 - a0) / Math.abs(a0) < 0.1)) return; const txt = `${nm} ${num(c, a0)} → ${num(c, b0)}`; ((b0 < a0) === goodDown ? pro : con).push(txt); };
+  const chg = (c, goodDown, nm) => { const s = ser(c, 24); if (s.length < 2) return; const a0 = s[0].v, b0 = s[s.length - 1].v; if (!a0 || Math.abs(b0 - a0) / Math.abs(a0) < 0.1) return; ((b0 < a0) === goodDown ? pro : con).push(`${nm} ${num(c, a0)} → ${num(c, b0)}`); };
   chg("lac", true, "лактат"); chg("norad", true, "норадреналин"); chg("crea", true, "креатинин"); chg("pct", true, "прокальцитонин"); chg("crp", true, "СРБ"); chg("temp", true, "температура"); chg("plt", false, "тромбоциты"); chg("hb", false, "гемоглобин");
-  const dyn = con.length > pro.length ? 0 : pro.length > con.length ? 2 : 1;
-  L.push(`Динамика за период (по данным за 24 ч): ${["отрицательная", "без динамики", "положительная"].map((t, i) => cb(i === dyn && (con.length || pro.length), t)).join(" ")}${!con.length && !pro.length ? " ☐ нет повторных измерений для оценки" : ""} — за счёт чего: ${[pro.length ? "улучшение: " + pro.join("; ") : "", con.length ? "ухудшение: " + con.join("; ") : ""].filter(Boolean).join(" | ") || B}.`);
+  const dyn = con.length > pro.length ? "отрицательная" : pro.length > con.length ? "положительная" : "без динамики";
   const syn = [];
+  if (RX.sepsis.test(p.dx || "") || RX.sepsis.test(p.dxComp || "")) syn.push("сепсис");
   if (shock) syn.push("шок" + (vaso.length ? " (вазопрессорная поддержка)" : ""));
-  if (vent === 2 || (r.der?._pf != null && r.der._pf < 300) || o2 === 1) syn.push("дыхательная недостаточность" + (r.der?._pf != null && r.der._pf < 300 ? ` (PaO₂/FiO₂ ${fNum(r.der._pf, 0)})` : ""));
+  if (vent === 2 || (pf != null && pf < 300)) syn.push("дыхательная недостаточность" + (pf != null && pf < 300 ? ` (PaO₂/FiO₂ ${fNum(pf, 0)})` : ""));
   if (aki) syn.push(`ОПП (KDIGO ${aki.stage})`);
-  if (v("plt") != null && v("plt") < 150) syn.push(`тромбоцитопения (${val("plt")})`);
-  if (v("wbc") != null && v("wbc") < 1) syn.push(`лейкопения / агранулоцитоз (лейкоциты ${val("wbc")})`);
-  if (v("hb") != null && v("hb") < 80) syn.push(`анемия (Hb ${val("hb")})`);
-  if (v("inr") != null && v("inr") > 1.5) syn.push(`коагулопатия (МНО ${val("inr")})`);
-  if (v("bil") != null && v("bil") > 33) syn.push(`гипербилирубинемия (${val("bil")})`);
+  if (has(v("plt")) && v("plt") < 150) syn.push(`тромбоцитопения (${val("plt")})`);
+  if (has(v("wbc")) && v("wbc") < 1) syn.push(`лейкопения / агранулоцитоз (лейкоциты ${val("wbc")})`);
+  if (has(v("hb")) && v("hb") < 80) syn.push(`анемия (Hb ${val("hb")})`);
+  if (has(v("inr")) && v("inr") > 1.5) syn.push(`коагулопатия (МНО ${val("inr")})`);
+  if (has(v("bil")) && v("bil") > 33) syn.push(`гипербилирубинемия (${val("bil")})`);
   if (g != null && g < 15) syn.push(`угнетение сознания (ШКГ ${g})`);
-  if (RX.sepsis.test(p.dx || "") || RX.sepsis.test(p.dxComp || "")) syn.unshift("сепсис");
-  L.push(`Тяжесть состояния обусловлена: ${syn.join("; ") || B}.`);
-  if (F("events")) L.push("За период произошло, осмотры специалистов: " + F("events"));
-  L.push(`Источник инфекции / контроль очага: ${(RX.infect.test((p.dx || "") + " " + (p.dxComp || "")) ? [p.dx, p.dxComp].filter(Boolean).join("; ").slice(0, 200) : B)} — ☐ санирован ☐ не санирован, меры: ____.`);
+  const infDx = RX.infect.test((p.dx || "") + " " + (p.dxComp || "")) ? [p.dx, p.dxComp].filter(Boolean).join("; ").slice(0, 200) : "";
+  section("9. ОЦЕНКА ДИНАМИКИ И ИНТЕРПРЕТАЦИЯ", [
+    known ? `Состояние (предложено программой по SOFA, поддержке органов и шкалам; решение за врачом): ${["крайне тяжёлое", "тяжёлое", "тяжёлое стабильное"][level]}.` : "",
+    con.length || pro.length ? `Динамика за период: ${dyn} — ${join([pro.length ? "улучшение: " + pro.join("; ") : "", con.length ? "ухудшение: " + con.join("; ") : ""], " | ")}.` : "",
+    syn.length ? `Тяжесть состояния обусловлена: ${syn.join("; ")}.` : "",
+    F("events") ? "За период: " + F("events") : "",
+    infDx ? `Источник инфекции: ${infDx}.` : ""
+  ]);
 
-  sec("10. ПРОВОДИМАЯ ТЕРАПИЯ И ЕЁ КОРРЕКЦИЯ");
-  L.push(`Антибактериальная/противогрибковая терапия (препарат, доза, сутки, коррекция по СКФ ${egfr ?? B} мл/мин):`);
-  if (abx.length) abx.forEach(c => { const rec = drugRec(matchDrug(c.name), rs); L.push(`  - ${dz(c)}, сутки ${sinceDay(c)}${rec && (rec.level === "adjust" || rec.level === "avoid") ? ` — ${MED_LEVEL[rec.level][1]}: ${rec.text}` : ""}`); }); else L.push("  - не назначена (в листе назначений нет).");
-  const inf = byCls("nutr").concat(byCls("other").filter(c => /nacl|натрия хлорид|рингер|глюкоз|гелофузин|альбумин|раствор/i.test(c.name)));
-  L.push(`Инфузионная терапия (объём, состав, обоснование): ${inf.length ? inf.map(dz).join("; ") : B}; введено за сутки ${bal && bal.nIn ? fNum(bal.in, 0) + " мл" : B}.`);
-  L.push(`Вазопрессорная поддержка (коррекция дозы + обоснование): ${vaso.length ? vaso.map(c => `${im[c].name.toLowerCase()} ${num(c, v(c))} ${im[c].unit}`).join(", ") + (map != null ? `, MAP ${fNum(map, 0)}` : "") : "не проводится"}; обоснование: ${B}.`);
+  const abxL = abx.map(c => { const rec = drugRec(matchDrug(c.name), rs); return `  - ${dz(c)}, сутки ${dayNo(c.start)}${rec && (rec.level === "adjust" || rec.level === "avoid") ? ` — ${MED_LEVEL[rec.level][1]} (СКФ ${egfr ?? "?"} мл/мин): ${rec.text}` : ""}`; });
+  const inf = nutr.concat(byCls("other").filter(c => /nacl|натрия хлорид|рингер|глюкоз|гелофузин|альбумин|раствор/i.test(c.name)));
   const bl = byCls("blood").filter(c => c.start >= toLocalDate(W - 24 * H));
-  L.push(`Трансфузии (показания с актуальным анализом): ${bl.length ? bl.map(c => `${dz(c)} (${fDate(c.start + "T00:00")})`).join("; ") : "нет за 24 ч"}; актуально: Hb ${val("hb")}, тромбоциты ${val("plt")}, фибриноген ${val("fib")}, МНО ${val("inr")}.`);
-  L.push(`Аналгезия/седация (обоснование, оценка боли по ВАШ/BPS до и после): ${byCls("sed").length ? byCls("sed").map(dz).join("; ") : "не назначены"}; ВАШ ${v("pain") != null ? num("pain", v("pain")) : B}, RASS ${rass != null ? fmtV(im.rass, rass) : B}.`);
-  const plt = v("plt"), vte = latestScale(ents, "padua") || latestScale(ents, "caprini"), ac = byCls("anticoag");
-  L.push(`Профилактика: стресс-язв ${cb(byCls("gi").length > 0, byCls("gi").map(c => c.name).join(", ") || "")}, ВТЭО ${cb(ac.length > 0, ac.map(dz).join(", ") || "")}${!ac.length && plt != null && plt < 50 ? ` (противопоказана — тромбоциты ${val("plt")})` : ""}${vte ? ` [${SCALES[latestScale(ents, "padua") ? "padua" : "caprini"].short}: ${vte.score}]` : ""}, пролежней ${cb(false, "")}.`);
+  const sed = byCls("sed"), ac = byCls("anticoag"), gi = byCls("gi"), plt = v("plt");
+  const vte = latestScale(ents, "padua") || latestScale(ents, "caprini");
+  const prof = [gi.length ? `стресс-язв — ${gi.map(c => c.name).join(", ")}` : "", ac.length ? `ВТЭО — ${ac.map(dz).join(", ")}` : (has(plt) && plt < 50 ? `ВТЭО — противопоказана, тромбоциты ${val("plt")}` : "")].filter(Boolean);
   const bad = d.meds.filter(m => m.level === "avoid").map(m => m.text.split(" — ")[0]);
-  if (shock || aki) for (const c of active) if (/метформин|глюконил|глюкофаж|сиофор|прил\b|лизиноприл|эналаприл|периндоприл|рамиприл|каптоприл|фозиноприл|фуросемид|лазикс|торасемид|индапамид|гидрохлортиазид|спиронолактон|верошпирон|кеторолак|диклофенак|ибупрофен|нимесулид/i.test(c.name) && !bad.some(x => x.toLowerCase().startsWith(c.name.toLowerCase()))) bad.push(`${dz(c)} (шок/ОПП)`);
-  L.push(`Отмена нефро-/гепатотоксичных препаратов и препаратов, противопоказанных при шоке (метформин, диуретики, иАПФ): ${cb(false, "выполнена")} ${cb(!bad.length, "не требуется")}${bad.length ? ` — требуют решения врача: ${bad.join("; ")}` : ""}.`);
+  if (shock || aki) for (const c of active) if (/метформин|глюконил|глюкофаж|сиофор|лизиноприл|эналаприл|периндоприл|рамиприл|каптоприл|фозиноприл|фуросемид|лазикс|торасемид|индапамид|гидрохлортиазид|спиронолактон|верошпирон|кеторолак|диклофенак|ибупрофен|нимесулид/i.test(c.name) && !bad.some(x => x.toLowerCase().startsWith(c.name.toLowerCase()))) bad.push(`${dz(c)} (шок/ОПП)`);
+  const bt = [has(v("hb")) ? `Hb ${val("hb")}` : "", has(plt) ? `тромбоциты ${val("plt")}` : "", has(v("fib")) ? `фибриноген ${val("fib")}` : "", has(v("inr")) ? `МНО ${val("inr")}` : ""].filter(Boolean);
+  section("10. ПРОВОДИМАЯ ТЕРАПИЯ И ЕЁ КОРРЕКЦИЯ", [
+    abxL.length ? "Антибактериальная/противогрибковая терапия:" : "", ...abxL,
+    inf.length || (bal && bal.nIn) ? `Инфузионная терапия: ${[inf.length ? inf.map(dz).join("; ") : "", bal && bal.nIn ? `введено за сутки ${fNum(bal.in, 0)} мл` : ""].filter(Boolean).join("; ")}.` : "",
+    vaso.length ? `Вазопрессорная поддержка: ${vaso.map(c => `${im[c].name.toLowerCase()} ${num(c, v(c))} ${im[c].unit}`).join(", ")}${has(map) ? `, MAP ${fNum(map, 0)}` : ""}.` : "",
+    bl.length ? `Трансфузии: ${bl.map(c => `${dz(c)} (${fDate(c.start + "T00:00")})`).join("; ")}${bt.length ? `; актуально: ${bt.join(", ")}` : ""}.` : "",
+    sed.length ? `Аналгезия/седация: ${sed.map(dz).join("; ")}${has(pain) ? `; ВАШ ${num("pain", pain)}` : ""}${rass != null ? `, RASS ${fmtV(im.rass, rass)}` : ""}.` : "",
+    prof.length ? `Профилактика: ${prof.join("; ")}.` : "",
+    bad.length ? `Препараты, требующие решения врача (нефро-/гепатотоксичные или противопоказанные при шоке): ${bad.join("; ")}.` : ""
+  ]);
 
-  sec("11. ПЛАН НА БЛИЖАЙШИЙ ПЕРИОД");
-  L.push(`Обследования: ${d.gaps.length ? "восполнить — " + d.gaps.join("; ") : B}.${F("goals") ? " Цели и вопросы врача: " + F("goals") : ""}`);
-  L.push("Консультации (запрошены/выполнены): ____.");
-  L.push(`Критерии эскалации (вызов зав. ОРИТ / консилиум): MAP < 65 при норадреналине > 0,3 мкг/кг/мин; анурия или диурез < 0,5 мл/кг/ч более 6 ч; лактат > 4 ммоль/л или рост на 20 % и более; SpO₂ < 90 % при FiO₂ ≥ 0,6${(d.r.alerts || []).filter(x => x.level === "crit").length ? `. Сейчас сработали критические сигналы: ${d.r.alerts.filter(x => x.level === "crit").map(x => x.title).join("; ")}` : ""}.`);
-  L.push("Информирование родственников: ☐ проведено (кто, когда) ____ ☐ не проводилось");
+  const crit = (d.r.alerts || []).filter(x => x.level === "crit").map(x => x.title);
+  section("11. ПЛАН НА БЛИЖАЙШИЙ ПЕРИОД", [
+    F("goals") ? "Цели и вопросы врача: " + F("goals") : "",
+    crit.length ? `Критические сигналы: ${crit.join("; ")}.` : "",
+    shock || vent === 2 || aki ? "Критерии эскалации (вызов зав. ОРИТ / консилиум): MAP < 65 при норадреналине > 0,3 мкг/кг/мин; анурия или диурез < 0,5 мл/кг/ч более 6 ч; лактат > 4 ммоль/л или рост на 20 % и более; SpO₂ < 90 % при FiO₂ ≥ 0,6." : ""
+  ]);
 
-  L.push("", "ПОДПИСИ", `Врач анестезиолог-реаниматолог: ${anon ? "" : (O.by || "").trim() || "____________"} / ____________ (подпись)`, "Заведующий ОРИТ (при крайне тяжёлом состоянии — осмотр ежедневно): ____________ / ____________", "Лечащий врач профильного отделения (совместный осмотр): ____________ / ____________");
-  return L.join("\n");
+  out.push("", "ПОДПИСИ", `Врач анестезиолог-реаниматолог: ${anon ? "" : (O.by || "").trim() || "____________"} / ____________ (подпись)`, "Заведующий ОРИТ: ____________ / ____________", "Лечащий врач профильного отделения: ____________ / ____________");
+  return out.join("\n");
 }
 function obsTemplate(p, d){ return obsForm(p, d); }
 
@@ -4170,16 +4197,17 @@ ${blk("СИГНАЛЫ АВТОМАТИЧЕСКИХ ПРАВИЛ", (d.r.alerts ||
 ${promptExtras(p, d.r)}ЧЕРНОВИК ДНЕВНИКА, ЗАПОЛНЕННЫЙ ПРОГРАММОЙ ПО ФОРМЕ «ДНЕВНИК ДИНАМИЧЕСКОГО НАБЛЮДЕНИЯ» (прочерки — данных нет)
 ${obsForm(p, d, true)}
 
-СТРУКТУРА ОТВЕТА — обычный текст для истории болезни без разметки Markdown. Сохрани 11 разделов формы с теми же заголовками и порядком (паспортная часть; 1 жалобы; 2 сознание; 3 кожа и микроциркуляция; 4 дыхание; 5 гемодинамика; 6 ЖКТ; 7 почки и водный баланс; 8 интегральная оценка тяжести; 9 оценка динамики и интерпретация; 10 терапия и её коррекция; 11 план; подписи). Переведи заполненные программой отметки в связный текст, не меняя чисел. Разделы 9–11 обязательны: вывод о динамике (положительная, отрицательная или без динамики) и за счёт чего; ведущие синдромы; предложения по терапии и плану только на основании данных выше.
+СТРУКТУРА ОТВЕТА — обычный текст для истории болезни без разметки Markdown. Сохрани 11 разделов формы с теми же заголовками и порядком (паспортная часть; 1 жалобы; 2 сознание; 3 кожа и микроциркуляция; 4 дыхание; 5 гемодинамика; 6 ЖКТ; 7 почки и водный баланс; 8 интегральная оценка тяжести; 9 оценка динамики и интерпретация; 10 терапия и её коррекция; 11 план; подписи). Переведи заполненные программой отметки в связный текст, не меняя чисел. Разделы без данных пропускай целиком. Вывод о динамике (положительная, отрицательная или без динамики) и за счёт чего; ведущие синдромы; предложения по терапии и плану только на основании данных выше.
 
 ПРАВИЛА
 1. Используй только переданные данные. Не приводи ни одного числа, которого нет в блоках выше.
-2. Физикальные находки бери только из раздела «Данные осмотра врача». Если раздел пуст или система в нём не описана — прямо напиши, что осмотр не описан; ничего не домысливай.
+2. Физикальные находки бери только из раздела «Данные осмотра врача». Если раздел пуст или система в нём не описана — не упоминай её вовсе; ничего не домысливай.
 3. Дозы не придумывай. Коррекцию по функции почек бери только из раздела «Лист назначений и функция почек» и каждый раз напоминай сверить дозу с инструкцией.
 4. Окончательный диагноз не ставь.
 5. Вероятность выживания не называй; допустима только приведённая оценка летальности по APACHE II с оговоркой, что это оценка по шкале, а не предсказание для конкретного пациента. Если APACHE II помечен как неполный — его баллы не используй.
 6. Изменения в листе назначений подавай как предложения, требующие решения лечащего врача: что изменить, на каком основании (данные выше) и когда оценить эффект.
-7. Объём — не более 1000 слов.`;
+7. Не пиши о параметрах, шкалах, исследованиях и системах, по которым нет данных: никаких записей «не оценивался», «не описан», «нет данных», «не проводился», прочерков и пустых полей; такой раздел или пункт просто пропускай. Блок «Чего не хватает для оценки» — служебный, в дневник его не переноси.
+8. Объём — не более 1000 слов.`;
 }
 
 function obsSavedHTML(){

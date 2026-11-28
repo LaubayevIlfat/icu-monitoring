@@ -4411,7 +4411,7 @@ function obsOutHTML(){
   return `<div class="obar"><b>Текст дневника</b>${O.src ? `<span class="daytag">${O.src === "ии" ? "составлен ИИ" : "по шаблону"}</span>` : ""}${O.busy ? `<span class="faint" style="font-size:13px">ИИ составляет дневник…</span>` : ""}<span class="grow"></span></div>
     ${O.err ? `<div class="msg err" style="margin-bottom:8px">${esc(O.err)}</div>` : ""}
     <textarea id="obsText" name="obsText" spellcheck="true" aria-label="Текст дневника" ${O.busy ? "readonly" : ""}>${esc(O.text)}</textarea>
-    <div class="formfoot" style="margin-top:10px"><button class="btn primary" type="button" data-act="obsSave" ${O.busy ? "disabled" : ""}>Сохранить в карту</button><button class="btn" type="button" data-act="obsCopy">Копировать</button>${window.claude ? "" : `<button class="btn" type="button" data-act="obsPrint">Печать</button>`}${S.downloads ? `<button class="btn" type="button" data-act="obsTxt">Скачать .txt</button>` : ""}<span class="msg" id="obsMsg" role="status"></span></div>
+    <div class="formfoot" style="margin-top:10px"><button class="btn primary" type="button" data-act="obsSave" ${O.busy ? "disabled" : ""}>Сохранить в карту</button><button class="btn" type="button" data-act="obsCopy">Копировать</button>${window.claude ? "" : `<button class="btn" type="button" data-act="obsPrint">Печать</button>`}<button class="btn" type="button" data-act="obsTxt">Скачать .txt</button><span class="msg" id="obsMsg" role="status"></span></div>
     <p class="disc">Текст, составленный с участием ИИ, вносится в историю болезни только после проверки и под подписью врача. Дозы сверяйте с инструкцией.</p>`;
 }
 function obsHTML(){
@@ -4525,10 +4525,31 @@ function obsPrint(){
   const done = () => { document.body.classList.remove("printing-obs"); window.removeEventListener("afterprint", done); };
   window.addEventListener("afterprint", done); setTimeout(() => { window.print(); setTimeout(done, 1500); }, 30);
 }
-async function obsTxt(){
-  const p = currentPatient(), t = obsCurrentText(); if (!p || !t.trim() || !S.downloads) return;
-  try { await S.downloads.save({filename:`Дневник наблюдения — ${p.name} — ${fDTfull(S.obs.when).replace(/[.:]/g, "-")}.txt`, data:t}); }
-  catch(e) { if (e && ["unavailable", "not_granted", "capability_disabled"].includes(e.code)) { S.downloads = null; renderBody(); } }
+/* сохранение файла: в Claude — через разрешение на загрузку (с понятным сообщением при любом исходе), вне Claude — обычной ссылкой */
+const safeName = s => String(s || "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+async function saveTextFile(filename, text, msgEl){
+  const say = (t, err) => { if (msgEl) { msgEl.textContent = t; msgEl.className = "msg" + (err ? " err" : ""); } };
+  if (S.downloads) {
+    say("Сохраняю… подтвердите загрузку, если появится окно.");
+    try { await S.downloads.save({filename, data:text}); say("Файл отправлен на сохранение: " + filename); }
+    catch(e) {
+      const c = e && e.code;
+      if (c === "declined") say("Сохранение отменено.", true);
+      else if (c === "rate_limited") say("Подождите несколько секунд и нажмите ещё раз.", true);
+      else if (c === "host_unavailable" || c === "unavailable" || c === "not_granted" || c === "capability_disabled" || c === "capability_removed") say("В этом просмотре файлы сохранить нельзя. Откройте приложение в браузере на компьютере или нажмите «Копировать» и вставьте текст в документ.", true);
+      else say("Не удалось сохранить файл" + (c ? " (" + c + ")" : "") + ". Нажмите «Копировать» и вставьте текст в документ.", true);
+    }
+    return;
+  }
+  try {
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + text], {type:"text/plain;charset=utf-8"})), a = document.createElement("a");
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+    say("Файл скачан: " + filename);
+  } catch(e) { say("Браузер не дал скачать файл. Нажмите «Копировать» и вставьте текст в документ.", true); }
+}
+function obsTxt(){
+  const p = currentPatient(), t = obsCurrentText(); if (!p || !t.trim()) return;
+  return saveTextFile(`Дневник наблюдения — ${safeName(p.name)} — ${safeName(fDTfull(S.obs.when)).replace(/[.,]/g, "-").replace(/\s+/g, " ")}.txt`, t, $("#obsMsg"));
 }
 
 /* ---------- журнал ---------- */

@@ -5,7 +5,7 @@
 | Версия документа | 3.0 |
 | Дата | 16.09.2026 |
 | Статус | Реализовано, требуется клиническая валидация |
-| Текущая реализация | Однофайловое веб-приложение (HTML/JS), опубликованное как Artifact в Claude: https://claude.ai/artifact/CGV2R6KRnAg3VpjyfQrs7f |
+| Текущая реализация | Однофайловое веб-приложение (HTML/JS), опубликованное как Artifact в Claude: https://claude.ai/artifact/2d4dBnKLbMDcGENHtP75Hk (версия 3.0; прежний артефакт https://claude.ai/artifact/CGV2R6KRnAg3VpjyfQrs7f остаётся версией 2.1 с накопленными данными) |
 | Исходный код | https://github.com/LaubayevIlfat/icu-monitoring |
 | Установка на устройство | PWA: манифест, service worker и иконки; работает на собственном адресе, внутри артефакта установка недоступна (раздел 9) |
 | Язык интерфейса | Русский |

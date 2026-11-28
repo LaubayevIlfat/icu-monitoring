@@ -5,7 +5,7 @@
 | Версия документа | 1.5 |
 | Дата | 28.11.2026 |
 | Статус | Прототип реализован, требуется клиническая валидация |
-| Текущая реализация | Однофайловое веб-приложение (HTML/JS), опубликованное как Artifact в Claude: https://claude.ai/artifact/2d4dBnKLbMDcGENHtP75Hk (версия 1795853884-12f9). Предыдущая версия без этапа 9: https://claude.ai/artifact/CGV2R6KRnAg3VpjyfQrs7f |
+| Текущая реализация | Однофайловое веб-приложение (HTML/JS), опубликованное как Artifact в Claude: https://claude.ai/artifact/2d4dBnKLbMDcGENHtP75Hk (версия 1795854375-e143). Предыдущая версия без этапа 9: https://claude.ai/artifact/CGV2R6KRnAg3VpjyfQrs7f |
 | Исходный код | `icu-observation/index.html` в репозитории LaubayevIlfat/icu-monitoring; тесты — `icu-observation/test/` |
 | Язык интерфейса | Русский |
 

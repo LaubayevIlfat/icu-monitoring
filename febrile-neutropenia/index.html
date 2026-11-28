@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Фебрильная нейтропения — поддержка решений</title>
+<script>try{var __k=localStorage.getItem("icu-skin");if(/^(office|ion|facet|retro)$/.test(__k)){document.documentElement.dataset.skin=__k;document.documentElement.classList.add("skinned")}}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500;600;700&family=Manrope:wght@600;700;800&family=Open+Sans:wght@400;600;700&family=Montserrat:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
 /* ===== Тема «Клинический протокол»: тёплая бумага, серифные заголовки, бирюзовый акцент ===== */
 :root{
@@ -152,6 +153,44 @@ tbody tr:hover{background:var(--field)}
 .epi[aria-current="true"]{border-color:var(--teal);background:var(--teal-soft)}
 .msg{font-size:14.5px}.msg.err{color:var(--rose)}
 @media (max-width:700px){.wrap{padding:14px 12px 40px}.top{padding:12px 14px}.top span.sub{display:none}.card{padding:16px}.sec{font-size:19px}.row .btn{white-space:normal}}
+/* ===== Оформление «как в PowerPoint»: варианты тем, переключатель в шапке ===== */
+.skin-sel{max-width:150px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background-color:var(--field);color:var(--ink);cursor:pointer;font-size:13.5px}
+:root.skinned .skin-sel{border-color:rgba(255,255,255,.3);background-color:rgba(255,255,255,.1);color:var(--hdr-ink)}
+.skin-sel option{color:#111;background:#fff}
+:root[data-skin="office"]{
+  --paper:#F2F2F2; --sheet:#FFFFFF; --ink:#222A35; --ink-2:#4D5663; --ink-3:#7A8493; --line:#D6D9DE; --line-2:#EEF0F3; --field:#FFFFFF; --teal:#2F5597; --teal-soft:#DEE6F4; --plum:#6B3FA0; --plum-soft:#EDE7F5; --green:#548235; --green-soft:#E2EFDA; --amber:#B45F06; --amber-soft:#FFF0D9; --rose:#C00000; --rose-soft:#FBE3E3; --shadow:0 1px 3px rgba(31,56,100,.14); --navy:#1F3864; --on-navy:#FFFFFF; --on-acc:#FFFFFF; --on-red:#FFFFFF; --hdr:#1F3864; --hdr-ink:#FFFFFF; --hdr-ink2:#B4C7E7; --hdr-line:#ED7D31; --t-n:#2F5597; --t-ok:#548235; --t-warn:#B4500F; --t-crit:#C00000; --r:2px; --f-body:"Open Sans",system-ui,sans-serif; --f-head:"Open Sans",system-ui,sans-serif; color-scheme:light;
+}
+:root[data-skin="ion"]{
+  --paper:#0B2A33; --sheet:#123C48; --ink:#E8F6F7; --ink-2:#B3D3D8; --ink-3:#7FA6AD; --line:#1E5463; --line-2:#174856; --field:#0E333D; --teal:#4FD1C5; --teal-soft:#14505A; --plum:#B9A8FF; --plum-soft:#2B2455; --green:#6EE7A0; --green-soft:#0F4237; --amber:#FFC857; --amber-soft:#4A3A1A; --rose:#FF8A8A; --rose-soft:#4A2530; --shadow:0 2px 10px rgba(0,0,0,.28); --navy:#4FD1C5; --on-navy:#04222A; --on-acc:#04222A; --on-red:#3A0F15; --hdr:#06191F; --hdr-ink:#E8F6F7; --hdr-ink2:#7FA6AD; --hdr-line:#4FD1C5; --t-n:#1D6A77; --t-ok:#1A7F52; --t-warn:#96600A; --t-crit:#B33A4A; --r:6px; --f-body:"Inter",system-ui,sans-serif; --f-head:"Manrope",system-ui,sans-serif; color-scheme:dark;
+}
+:root[data-skin="facet"]{
+  --paper:#EEF4EE; --sheet:#FFFFFF; --ink:#1D2B21; --ink-2:#4A5C4F; --ink-3:#77897B; --line:#D3E0D5; --line-2:#EAF2EA; --field:#FFFFFF; --teal:#2E7D32; --teal-soft:#DDEFDD; --plum:#6A4C93; --plum-soft:#ECE6F3; --green:#2E7D32; --green-soft:#E2F2D9; --amber:#A15C00; --amber-soft:#FFF0D6; --rose:#C62828; --rose-soft:#FBE4E4; --shadow:none; --navy:#1B5E20; --on-navy:#FFFFFF; --on-acc:#FFFFFF; --on-red:#FFFFFF; --hdr:#1B5E20; --hdr-ink:#FFFFFF; --hdr-ink2:#BFE3C0; --hdr-line:#8BC34A; --t-n:#2F6B73; --t-ok:#2E7D32; --t-warn:#A15C00; --t-crit:#C62828; --r:0px; --f-body:"Open Sans",system-ui,sans-serif; --f-head:"Montserrat",system-ui,sans-serif; color-scheme:light;
+}
+:root[data-skin="retro"]{
+  --paper:#EFEFEF; --sheet:#FFFFFF; --ink:#262626; --ink-2:#555555; --ink-3:#808080; --line:#D9D9D9; --line-2:#F0F0F0; --field:#FFFFFF; --teal:#C8501E; --teal-soft:#FBE4D8; --plum:#7A4B8C; --plum-soft:#EFE6F2; --green:#4E7A3A; --green-soft:#E6EFD9; --amber:#946200; --amber-soft:#FFF0CC; --rose:#A4262C; --rose-soft:#F9E1E2; --shadow:0 1px 2px rgba(0,0,0,.12); --navy:#3B3B3B; --on-navy:#FFFFFF; --on-acc:#FFFFFF; --on-red:#FFFFFF; --hdr:#3B3B3B; --hdr-ink:#FFFFFF; --hdr-ink2:#C9C9C9; --hdr-line:#D9531E; --t-n:#595959; --t-ok:#4E7A3A; --t-warn:#946200; --t-crit:#A4262C; --r:4px; --f-body:"Inter",system-ui,sans-serif; --f-head:"Montserrat",system-ui,sans-serif; color-scheme:light;
+}
+:root.skinned body{font-family:var(--f-body)}
+:root.skinned h1,:root.skinned h2,:root.skinned h3,:root.skinned h4,:root.skinned .rxn,:root.skinned .tv,:root.skinned .big,:root.skinned .top b{font-family:var(--f-head);font-weight:700}
+:root.skinned .top{background:var(--hdr);border-bottom:4px solid var(--hdr-line)}
+:root.skinned .top b{color:var(--hdr-ink)}
+:root.skinned .top span.sub{color:var(--hdr-ink2);border-left-color:rgba(255,255,255,.3)}
+:root.skinned .top svg{color:var(--hdr-ink)}
+:root.skinned .mode{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.28);color:var(--hdr-ink2)}
+:root.skinned .tab,:root.skinned .card,:root.skinned label.f input,:root.skinned label.f select,:root.skinned label.f textarea,:root.skinned .btn,:root.skinned .tile,:root.skinned .alert,:root.skinned .rx,:root.skinned .step,:root.skinned .ai,:root.skinned .drop{border-radius:var(--r)}
+:root.skinned.skinned .btn.primary,:root.skinned.skinned .btn.primary:hover{background:var(--teal);border-color:var(--teal);color:var(--on-acc)}
+:root.skinned.skinned .tab[aria-selected="true"]{color:var(--on-acc)}
+:root.skinned.skinned .tab[aria-selected="true"]::before{background:rgba(127,127,127,.3);color:var(--on-acc)}
+:root.skinned .card h3::before{content:"";display:inline-block;width:12px;height:12px;background:var(--hdr-line);margin-right:10px}
+:root.skinned .tiles .tile{background:var(--t-n);border:0;border-radius:var(--r);color:#fff;padding:12px 16px;box-shadow:none}
+:root.skinned .tiles .tile.ok{background:var(--t-ok)}
+:root.skinned .tiles .tile.warn{background:var(--t-warn)}
+:root.skinned .tiles .tile.crit{background:var(--t-crit)}
+:root.skinned .tiles .tile .tl,:root.skinned .tiles .tile .ts{color:rgba(255,255,255,.88)}
+:root.skinned .tiles .tile .tv{color:#fff}
+:root.skinned .tiles .tile .btn{color:#fff}
+:root.skinned .tiles .tile::before{display:none}
+:root[data-skin="ion"] body{background:linear-gradient(160deg,#08242C,#0E3B44 60%,#0B2A33) fixed}
+:root[data-skin="facet"] .top{background:linear-gradient(115deg,#1B5E20 0 58%,#2E7D32 58% 76%,#43A047 76% 100%)}
 @media print{.top,.tabs,.row.noprint,.ai .row{display:none!important}body{background:#fff}.card,.rx,.alert,.tile{box-shadow:none}}
 </style>
 </head>
@@ -161,6 +200,7 @@ tbody tr:hover{background:var(--field)}
   <b>Фебрильная нейтропения</b><span class="sub">поддержка решений для гематолога</span>
   <span class="grow"></span>
   <div class="mode" id="mode"><i class="dot"></i><span>подключение…</span></div>
+  <select class="skin-sel" id="skinSel" aria-label="Оформление интерфейса" title="Оформление интерфейса"></select>
 </header>
 <div class="wrap">
   <div class="tabs" role="tablist" id="tabs"></div>
@@ -1247,7 +1287,23 @@ document.addEventListener("drop", ev => {
   render();
 });
 
+/* ---------- оформление: варианты тем «как в PowerPoint» (общий выбор для всех приложений: ключ icu-skin) ---------- */
+const SKINS = [["monitor", "Стандартное"], ["office", "Офис"], ["ion", "Ион"], ["facet", "Грани"], ["retro", "Ретроспектива"]];
+function applySkin(k){
+  if (!SKINS.some(s => s[0] === k)) k = "monitor";
+  const r = document.documentElement; r.dataset.skin = k; r.classList.toggle("skinned", k !== "monitor");
+  try { localStorage.setItem("icu-skin", k); } catch(e) {}
+  return k;
+}
+function initSkin(){
+  let k = null; try { k = localStorage.getItem("icu-skin"); } catch(e) {}
+  k = applySkin(k); const sel = document.getElementById("skinSel"); if (!sel) return;
+  sel.innerHTML = SKINS.map(([v, l]) => `<option value="${v}">${l}</option>`).join(""); sel.value = k;
+  sel.onchange = () => applySkin(sel.value);
+}
+
 /* ================== запуск ================== */
+initSkin();
 render();
 (async () => {
   let db = null;

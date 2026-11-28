@@ -769,7 +769,9 @@ const deidentify = (() => {
     return {text:out, n};
   };
 })();
-const docKind = f => { const w = /\.docx\b/i.test(f || ""), pd = /\.pdf\b/i.test(f || ""); return w && pd ? "документ" : w ? "Word" : "PDF"; };
+const docKind = f => { const s = f || "", k = new Set();
+  if (/\.docx\b/i.test(s)) k.add("Word"); if (/\.pdf\b/i.test(s)) k.add("PDF"); if (/\.(md|markdown)\b/i.test(s)) k.add("Markdown"); if (/\.(html?|xhtml)\b/i.test(s)) k.add("HTML"); if (/\.txt\b/i.test(s)) k.add("текст");
+  return k.size === 1 ? [...k][0] : k.size ? "документ" : "PDF"; };
 
 /* ================= хранилище ================= */
 function LocalStore(){
@@ -1506,6 +1508,52 @@ async function docxRead(file, wantImages){
     const j = await imageToJpeg(new Blob([raw], {type:/\.png$/i.test(m.name) ? "image/png" : "image/jpeg"})); if (j) images.push(j);
   }
   return {lines, images, total};
+}
+
+/* ---------- текстовые файлы: Markdown, HTML, простой текст (FR-H2c) ---------- */
+const isText = f => /\.(md|markdown|html?|xhtml|txt)$/i.test(f.name || "") || /^text\/(markdown|html|plain)$/.test(f.type || "");
+const textKind = f => (/\.(html?|xhtml)$/i.test(f.name || "") || f.type === "text/html") ? "HTML" : (/\.(md|markdown)$/i.test(f.name || "") || f.type === "text/markdown") ? "Markdown" : "текстовый файл";
+const TEXT_MAX = 10 * 1048576;
+async function readTextFile(file){
+  const buf = await file.arrayBuffer();
+  try { return new TextDecoder("utf-8", {fatal:true}).decode(buf); }
+  catch(e) { try { return new TextDecoder("windows-1251").decode(buf); } catch(e2) { throw {code:"text_bad"}; } }
+}
+const HTML_BLOCK = new Set(["p", "div", "section", "article", "header", "footer", "main", "aside", "nav", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "hr", "dl", "dt", "dd", "figure", "figcaption", "form", "fieldset", "details", "summary", "address", "body"]);
+/* HTML → строки: скрипты, стили, скрытое и картинки отбрасываются; таблицы — построчно, ячейки через « | »; DOMParser ничего не исполняет */
+function htmlLines(src){
+  const doc = new DOMParser().parseFromString(src, "text/html");
+  doc.querySelectorAll("script,style,noscript,template,iframe,object,embed,svg,canvas,head,[hidden]").forEach(e => e.remove());
+  const out = []; let cur = "";
+  const flush = () => { const t = cur.replace(/[ \t ]+/g, " ").trim(); if (t) out.push(t); cur = ""; };
+  const walk = n => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) { cur += c.nodeValue.replace(/\s+/g, " "); continue; }
+      if (c.nodeType !== 1) continue;
+      const tag = c.localName;
+      if (tag === "table") {
+        flush(); out.push("--- таблица ---");
+        for (const tr of c.rows) { const cells = [...tr.cells].map(x => x.textContent.replace(/\s+/g, " ").trim()); if (cells.some(Boolean)) out.push(cells.join(" | ")); }
+        out.push("--- конец таблицы ---"); continue;
+      }
+      if (tag === "pre") { flush(); out.push(...c.textContent.split("\n").map(x => x.trimEnd()).filter(x => x.trim())); continue; }
+      if (tag === "br") { flush(); continue; }
+      if (tag === "img") { const alt = c.getAttribute("alt"); if (alt) cur += " " + alt + " "; continue; }
+      if (tag === "li") { flush(); cur += "- "; walk(c); flush(); continue; }
+      const blk = HTML_BLOCK.has(tag); if (blk) flush(); walk(c); if (blk) flush();
+    }
+  };
+  walk(doc.body || doc.documentElement); flush(); return out;
+}
+/* Markdown читается ИИ как есть: убираем только то, что раздувает запрос без пользы (картинки и data-URI, комментарии, разделитель таблиц) */
+function mdLines(src){
+  return src.replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?-->/g, "").replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .split("\n").map(s => s.replace(/[ \t]+$/, "")).filter(s => s.trim() && !/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(s));
+}
+function textLines(file, src){
+  if (textKind(file) === "HTML") return htmlLines(src);
+  if (textKind(file) === "Markdown") return mdLines(src);
+  return src.replace(/\r\n?/g, "\n").split("\n").map(s => s.trim()).filter(Boolean);
 }
 function chunkLines(lines, max){
   const out = []; let cur = "";
@@ -2888,8 +2936,8 @@ async function delMed(id){
 /* ---------- хронология ---------- */
 function courseHTML(){
   const p = currentPatient(), days = daySummaries(p, S.entries), im = indMap(p), csAll = allCourses(p, S.entries);
-  let o = `<div class="toolbar"><button class="btn primary" type="button" data-act="importPdf">Загрузить документы (PDF, Word)</button><button class="btn" type="button" data-act="newEvent">Добавить событие</button><button class="btn" type="button" data-act="newComment">Комментарий</button><span class="grow"></span></div>`;
-  if (!days.length) return o + `<div class="empty"><h2>Хронология пуста</h2><p>Загрузите историю болезни в PDF или Word — лабораторные данные, события и исследования будут разложены по дням, а шкалы рассчитаны ретроспективно.</p></div>`;
+  let o = `<div class="toolbar"><button class="btn primary" type="button" data-act="importPdf">Загрузить документы</button><button class="btn" type="button" data-act="newEvent">Добавить событие</button><button class="btn" type="button" data-act="newComment">Комментарий</button><span class="grow"></span></div>`;
+  if (!days.length) return o + `<div class="empty"><h2>Хронология пуста</h2><p>Загрузите историю болезни в PDF, Word, Markdown или HTML — лабораторные данные, события и исследования будут разложены по дням, а шкалы рассчитаны ретроспективно.</p></div>`;
   o += `<div class="coursemap">${courseMapSVG(days, p)}</div>`;
   o += `<h3 class="sec">Ретроспективный анализ течения</h3><div class="ai" id="retroBox">${retroInner()}</div>`;
   o += `<h3 class="sec">По дням</h3>`;
@@ -2985,10 +3033,10 @@ function openImportDialog(asNew){
   const isNew = !!asNew, p = isNew ? {} : currentPatient(); if (!p) return;
   const base = isNew ? [] : S.entries;
   const f = $("#fImport"); let files = [], R = null, ctl = null;
-  f.innerHTML = `<h2>${isNew ? "Новый пациент" : "Документы истории болезни (PDF, Word)"}</h2>${isNew ? newPatientTabs("pdf") : ""}
+  f.innerHTML = `<h2>${isNew ? "Новый пациент" : "Документы истории болезни (PDF, Word, Markdown, HTML)"}</h2>${isNew ? newPatientTabs("pdf") : ""}
     <p class="muted" style="margin-top:0;font-size:14px;max-width:80ch">${isNew ? "Загрузите выписку или историю болезни уже пролеченного пациента — карточка пациента будет создана автоматически по данным документа. " : ""}Из документа будут извлечены лабораторные и витальные показатели с датами, ключевые события (поступление, операции, ИВЛ, ЗПТ, смена антибиотиков), описания исследований и документированные оценки шкал. Всё извлечённое показывается для проверки — в карту вносится только отмеченное. SOFA, APACHE II и NEWS2 рассчитываются ретроспективно по датам.</p>
     ${S.sample ? "" : `<div class="toast crit" id="aiWhy">${aiUnavailableText()} <button class="btn" type="button" data-act="aiRetry" style="margin-left:6px">Проверить снова</button></div>`}
-    <label class="drop" id="imDrop"><input type="file" name="pdf" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple><b>Выберите файлы PDF или Word (.docx)</b><span class="faint">или перетащите их сюда; старые .doc, .rtf, .odt и изображения пересохраните в .docx или PDF</span></label>
+    <label class="drop" id="imDrop"><input type="file" name="pdf" accept=".pdf,.docx,.md,.markdown,.html,.htm,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/html,text/plain" multiple><b>Выберите файлы PDF, Word (.docx), Markdown (.md) или HTML</b><span class="faint">или перетащите их сюда; допускается и простой текст (.txt). Старые .doc, .rtf, .odt и изображения пересохраните в .docx, .md, .html или PDF</span></label>
     <div id="imFiles" class="snote"></div>
     <div class="fgrid" style="margin-top:10px"><label class="f">Тип документа<select name="doctype"><option value="">определить автоматически</option><option value="discharge">выписка (выписной эпикриз)</option><option value="history">история болезни</option><option value="diary">дневники наблюдения</option><option value="sheet">температурный лист или лист наблюдения</option><option value="labs">результаты анализов и исследований</option></select></label><label class="f">Кто вносит<input name="_by" value="${esc(S.nurse)}"></label></div>
     <div class="card" style="margin:10px 0 0;padding:10px 14px">
@@ -3002,8 +3050,8 @@ function openImportDialog(asNew){
     <div id="imReview"></div><span class="msg err" id="imMsg"></span>
     <div class="foot"><button class="btn ghost" value="cancel" formnovalidate>Закрыть</button><button class="btn primary" type="submit" value="ok" id="imSave" disabled>Внести в карту</button></div>`;
   const input = f.pdf, drop = $("#imDrop"), status = t => { $("#imStatus").textContent = t; };
-  const setFiles = list => { const all = [...list]; files = all.filter(x => isPdf(x) || isDocx(x)); const rej = all.filter(x => !files.includes(x));
-    $("#imFiles").innerHTML = (files.length ? esc(files.map(x => `${x.name} (${fNum(x.size / 1048576, 1)} МБ)`).join("; ")) : "") + (rej.length ? `<div class="crit-t">Не принимаются: ${esc(rej.map(x => x.name).join(", "))} — пересохраните в .docx или PDF (старый формат .doc, а также .rtf, .odt и изображения не поддерживаются).</div>` : "");
+  const setFiles = list => { const all = [...list]; files = all.filter(x => isPdf(x) || isDocx(x) || isText(x)); const rej = all.filter(x => !files.includes(x));
+    $("#imFiles").innerHTML = (files.length ? esc(files.map(x => `${x.name} (${fNum(x.size / 1048576, 1)} МБ)`).join("; ")) : "") + (rej.length ? `<div class="crit-t">Не принимаются: ${esc(rej.map(x => x.name).join(", "))} — пересохраните в .docx, .md, .html или PDF (старый формат .doc, а также .rtf, .odt и изображения не поддерживаются).</div>` : "");
     $("#imPeekOut").hidden = true; };
   input.onchange = () => setFiles(input.files);
   drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
@@ -3017,9 +3065,10 @@ function openImportDialog(asNew){
     try {
       let text = "";
       if (isDocx(file)) text = (await docxRead(file, false)).lines.join("\n");
+      else if (isText(file)) text = textLines(file, await readTextFile(file)).join("\n");
       else { const lib = await loadPdfJs(); const pdf = await lib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise; for (let n = 1; n <= Math.min(3, pdf.numPages); n++) text += `${n > 1 ? "\n" : ""}=== СТРАНИЦА ${n} ===\n${await pdfPageText(pdf, n)}`; }
       const on = f.deid.checked, d = on ? deidentify(text) : {text, n:0};
-      out.textContent = `«${file.name}»${isDocx(file) ? "" : ", первые 3 страницы"}: ${on ? `скрыто фрагментов — ${d.n}` : "обезличивание выключено — текст уйдёт в ИИ как есть"}.${f.useimg.checked ? " Изображения и сканы уходят без обезличивания." : ""}\n\n${d.text.slice(0, 3000)}${d.text.length > 3000 ? "\n…" : ""}`;
+      out.textContent = `«${file.name}»${isDocx(file) || isText(file) ? "" : ", первые 3 страницы"}: ${on ? `скрыто фрагментов — ${d.n}` : "обезличивание выключено — текст уйдёт в ИИ как есть"}.${f.useimg.checked ? " Изображения и сканы уходят без обезличивания." : ""}\n\n${d.text.slice(0, 3000)}${d.text.length > 3000 ? "\n…" : ""}`;
     } catch(e) { out.textContent = e && e.code === "jszip" ? "Не удалось загрузить модуль чтения Word." : "Не удалось прочитать файл."; }
   };
   f._abort = () => ctl && ctl.abort();
@@ -3039,6 +3088,15 @@ function openImportDialog(asNew){
       const head = importPromptHead(p) + docTypeHint(f.doctype.value) + (deidOn ? "\nТЕКСТ ОБЕЗЛИЧЕН: персональные данные заменены метками [ФИО], [ИИН], [телефон], [e-mail], [адрес], [документ]. Не пытайся их восстановить; patient.name — null.\n" : ""), batches = [];
       for (const file of files) {
         status(`Читаю «${file.name}»…`);
+        if (isText(file)) {
+          if (file.size > TEXT_MAX) { R.skipped.push(`${file.name}: файл больше 10 МБ — разделите его на части`); continue; }
+          let lines; try { lines = textLines(file, await readTextFile(file)); } catch(e) { R.skipped.push(`${file.name}: не удалось прочитать как текст (кодировка не UTF-8 и не windows-1251)`); continue; }
+          R.files.push(file.name);
+          const parts = chunkLines(lines, 7000), kind = textKind(file);
+          parts.forEach((text, k) => batches.push({file:file.name, docx:true, kind, part:k + 1, parts:parts.length, text:clean(text), pages:[]}));
+          if (!parts.length) R.skipped.push(`${file.name}: текста не найдено`);
+          continue;
+        }
         if (isDocx(file)) {
           let d; try { d = await docxRead(file, maxImg > 0); } catch(e) { if (e && e.code === "jszip") throw e; R.skipped.push(`${file.name}: файл не читается как документ Word (.docx) — возможно, это старый формат .doc или файл повреждён`); continue; }
           R.files.push(file.name);
@@ -3078,7 +3136,7 @@ function openImportDialog(asNew){
       const todo = batches.filter(b => !b.skip);
       const call = async b => {
         if (b.blobs) return S.sample.json(head + `\nНиже изображения из документа Word «${b.file}» — встроенные сканы или фотографии страниц (№ ${b.imgFrom}–${b.imgFrom + b.blobs.length - 1}). Прочитай их и извлеки данные. Номеров страниц нет — page: null.`, {images:b.blobs, signal:ctl.signal, cache:false});
-        if (b.docx) return S.sample.json(head + `\nФРАГМЕНТ ДОКУМЕНТА WORD «${b.file}» (часть ${b.part} из ${b.parts}; номеров страниц нет — page: null). Таблицы переданы построчно: блок начинается строкой «--- таблица ---», ячейки разделены « | », первая строка таблицы обычно содержит заголовки столбцов (например, даты).\n${b.text}`, {signal:ctl.signal, cache:false});
+        if (b.docx) return S.sample.json(head + `\nФРАГМЕНТ ДОКУМЕНТА ${(b.kind || "Word").toUpperCase()} «${b.file}» (часть ${b.part} из ${b.parts}; номеров страниц нет — page: null). Таблицы переданы построчно: блок начинается строкой «--- таблица ---», ячейки разделены « | », первая строка таблицы обычно содержит заголовки столбцов (например, даты).\n${b.text}`, {signal:ctl.signal, cache:false});
         if (b.scan) {
           const images = []; for (const n of b.scan) images.push(await pdfPageImage(b.pdf, n));
           return S.sample.json(head + `\nНиже изображения страниц ${b.scan.join(", ")} файла «${b.file}» (по порядку: ${b.scan.map((n, k) => `изображение ${k + 1} — страница ${n}`).join(", ")}). Прочитай их и извлеки данные.`, {images, signal:ctl.signal, cache:false});
@@ -3222,9 +3280,9 @@ function openImportDialog(asNew){
 /* ---------- дашборд ---------- */
 function dashboardHTML(){
   const p = currentPatient(), entries = S.entries, im = indMap(p);
-  let o = `<div class="toolbar"><button class="btn primary" type="button" data-act="importPdf">Загрузить документы (PDF, Word)</button><button class="btn" type="button" data-act="newCourse">Добавить курс лечения</button><span class="grow"></span><button class="btn" type="button" data-act="print">Печать</button></div>`;
+  let o = `<div class="toolbar"><button class="btn primary" type="button" data-act="importPdf">Загрузить документы</button><button class="btn" type="button" data-act="newCourse">Добавить курс лечения</button><span class="grow"></span><button class="btn" type="button" data-act="print">Печать</button></div>`;
   const k = hospitalKPIs(p, entries);
-  if (!k) return o + `<div class="empty"><h2>Данных для дашборда пока нет</h2><p>Загрузите выписку или историю болезни в PDF или Word — лабораторные и инструментальные данные, проведённое лечение и события будут разложены по датам, а шкалы рассчитаны ретроспективно.</p></div>`;
+  if (!k) return o + `<div class="empty"><h2>Данных для дашборда пока нет</h2><p>Загрузите выписку или историю болезни в PDF, Word, Markdown или HTML — лабораторные и инструментальные данные, проведённое лечение и события будут разложены по датам, а шкалы рассчитаны ретроспективно.</p></div>`;
   const {t0, t1} = k.rng, sorted = sortAsc(entries), cs = allCourses(p, entries), tEnd = t1 - 1;
   const kp = (l, v, s, c) => `<div class="tile ${c || ""}"><div class="tl">${l}</div><div class="tv">${v}</div><div class="ts">${s}</div></div>`;
   o += `<div class="tiles monitor">
@@ -3734,7 +3792,7 @@ function logHTML(){
   const im = indMap(currentPatient());
   return sortAsc(S.entries).reverse().map(e => `<div class="entry"><div class="eh"><b>${fDTfull(e.takenAt)}</b><span class="muted">внёс(ла): ${esc(e.nurse || "—")}</span>
       <span class="faint" style="font-size:13px">создано ${e.createdAt ? fDTfull(e.createdAt) : "—"}</span><button class="btn danger" type="button" data-del="${esc(e.id)}">Удалить</button></div>
-      ${e.importFile ? `<div class="note"><span class="daytag">из документа ${esc(docKind(e.importFile))}</span></div>` : ""}${e.event ? `<div class="note"><b style="color:${evColor(e.event.type)}">${esc(evName(e.event.type))}:</b> ${esc(e.event.title)}${e.event.details ? " — " + esc(e.event.details) : ""}</div>` : ""}${e.comment ? `<div class="note"><b>Комментарий:</b> ${esc(e.comment.text)}</div>` : ""}${e.course ? `<div class="note"><b>Курс лечения:</b> ${esc(e.course.name)} ${esc([e.course.dose, e.course.route, e.course.freq].filter(Boolean).join(", "))}, ${fDate(e.course.start + "T00:00")} — ${e.course.stop ? fDate(e.course.stop + "T00:00") : "…"}</div>` : ""}
+      ${e.importFile ? `<div class="note"><span class="daytag">${docKind(e.importFile) === "документ" ? "из документов" : "из документа " + esc(docKind(e.importFile))}</span></div>` : ""}${e.event ? `<div class="note"><b style="color:${evColor(e.event.type)}">${esc(evName(e.event.type))}:</b> ${esc(e.event.title)}${e.event.details ? " — " + esc(e.event.details) : ""}</div>` : ""}${e.comment ? `<div class="note"><b>Комментарий:</b> ${esc(e.comment.text)}</div>` : ""}${e.course ? `<div class="note"><b>Курс лечения:</b> ${esc(e.course.name)} ${esc([e.course.dose, e.course.route, e.course.freq].filter(Boolean).join(", "))}, ${fDate(e.course.start + "T00:00")} — ${e.course.stop ? fDate(e.course.stop + "T00:00") : "…"}</div>` : ""}
       ${e.diary ? `<div class="note"><b>Дневник:</b> ${esc(e.diary.summary || e.diary.text.slice(0, 300))}</div>` : ""}${e.obs ? `<div class="note"><b>Дневник наблюдения${e.obs.src === "ии" ? " (составлен с ИИ)" : " (по шаблону)"}:</b> ${esc(e.obs.text.slice(0, 300))}${e.obs.text.length > 300 ? "…" : ""}</div>` : ""}${e.imaging ? `<div class="note"><b>${esc(e.imaging.modality)}${e.imaging.region ? ", " + esc(e.imaging.region) : ""}:</b> ${esc(e.imaging.text.slice(0, 400))}</div>` : ""}
       <div class="vals">${Object.entries(e.values || {}).map(([c, v]) => { const i = im[c] || {name:c, unit:"", lo:null, hi:null};
         const cls = isCrit(c, v) ? "crit" : (c !== "o2" && isOut(i, v)) ? "out" : "";

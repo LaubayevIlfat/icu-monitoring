@@ -5,7 +5,13 @@
   "description": "Схема файла, который программа формирует кнопкой «Для МИС (.json)». Версия схемы выгрузки: vnutrennyaya-ekspertiza-kachestva/1.0. Файл содержит предварительные данные для переноса в МИС вручную; идентификаторов пациента в нём быть не должно.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "generated_by", "generated_on", "note", "expertises"],
+  "required": [
+    "schema",
+    "generated_by",
+    "generated_on",
+    "note",
+    "expertises"
+  ],
   "properties": {
     "schema": {
       "const": "vnutrennyaya-ekspertiza-kachestva/1.0",
@@ -27,7 +33,9 @@
     "expertises": {
       "type": "array",
       "description": "Список экспертиз (по одной записи на заключение).",
-      "items": { "$ref": "#/$defs/expertise" }
+      "items": {
+        "$ref": "#/$defs/expertise"
+      }
     }
   },
   "$defs": {
@@ -39,30 +47,106 @@
       "type": "object",
       "description": "Одна экспертиза (одно заключение по одной истории болезни).",
       "additionalProperties": false,
-      "required": ["expertise_no", "history_no", "audit_kind", "age_sex", "diagnosis", "stage", "period", "outcome", "tactic", "tactic_reason", "counters", "iks", "conclusion_code", "noted", "human_review", "sections", "findings", "systemic_errors", "nurse_errors", "recommendations", "ai_status"],
+      "required": [
+        "expertise_no",
+        "history_no",
+        "audit_kind",
+        "age_sex",
+        "diagnosis",
+        "stage",
+        "period",
+        "outcome",
+        "tactic",
+        "tactic_reason",
+        "counters",
+        "iks",
+        "conclusion_code",
+        "noted",
+        "human_review",
+        "sections",
+        "findings",
+        "systemic_errors",
+        "nurse_errors",
+        "recommendations",
+        "ai_status"
+      ],
       "properties": {
-        "expertise_no": { "type": "string", "description": "Номер экспертизы (например, «ЭКС-7»). Если номер не присвоен, пустая строка; присваивает человек." },
-        "history_no": { "type": "string", "description": "Условный номер истории болезни (обезличенный, например «И-55»). Настоящий номер медицинской карты не указывается." },
-        "audit_kind": { "type": "string", "description": "Вид аудита: плановый, целевой или «предварительный машинный» (отмеченный пункт из формы)." },
-        "age_sex": { "type": "string", "description": "Возраст и пол, например «54, м»." },
-        "diagnosis": { "type": "string", "description": "Диагноз и код МКБ-10, при наличии вариант, группа риска." },
-        "stage": { "type": "string", "description": "Этап лечения." },
-        "period": { "type": "string", "description": "Период случая в сутках госпитализации (Д0…Д+N), без календарных дат." },
-        "outcome": { "type": "string", "description": "Исход случая." },
+        "expertise_no": {
+          "type": "string",
+          "description": "Номер экспертизы (например, «ЭКС-7»). Если номер не присвоен, пустая строка; присваивает человек."
+        },
+        "history_no": {
+          "type": "string",
+          "description": "Условный номер истории болезни (обезличенный, например «И-55»). Настоящий номер медицинской карты не указывается."
+        },
+        "audit_kind": {
+          "type": "string",
+          "description": "Вид аудита: плановый, целевой или «предварительный машинный» (отмеченный пункт из формы)."
+        },
+        "age_sex": {
+          "type": "string",
+          "description": "Возраст и пол, например «54, м»."
+        },
+        "diagnosis": {
+          "type": "string",
+          "description": "Диагноз и код МКБ-10, при наличии вариант, группа риска."
+        },
+        "stage": {
+          "type": "string",
+          "description": "Этап лечения."
+        },
+        "period": {
+          "type": "string",
+          "description": "Период случая в сутках госпитализации (Д0…Д+N), без календарных дат."
+        },
+        "outcome": {
+          "type": "string",
+          "description": "Исход случая."
+        },
         "tactic": {
           "type": "string",
-          "enum": ["оптимальна", "приемлема", "субоптимальна", "не соответствует", ""],
+          "enum": [
+            "оптимальна",
+            "приемлема",
+            "субоптимальна",
+            "не соответствует",
+            ""
+          ],
           "description": "Оценка тактики лечения. Пустая строка, если оценка в заключении не найдена."
         },
-        "tactic_reason": { "type": "string", "description": "Обоснование оценки тактики со ссылкой на эталон." },
+        "tactic_reason": {
+          "type": "string",
+          "description": "Обоснование оценки тактики со ссылкой на эталон."
+        },
         "counters": {
           "type": "object",
           "description": "Счётчик находок по классам. Пустой объект, если счётчик в заключении не найден; значения null, если счётчик не удалось разобрать.",
           "additionalProperties": false,
           "properties": {
-            "outcome": { "type": ["integer", "null"], "minimum": 0, "description": "Число находок класса «Повлияло на исход»." },
-            "risk": { "type": ["integer", "null"], "minimum": 0, "description": "Число находок класса «Риск для пациента»." },
-            "formatting": { "type": ["integer", "null"], "minimum": 0, "description": "Число находок класса «Оформление»." }
+            "outcome": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Число находок класса «Повлияло на исход»."
+            },
+            "risk": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Число находок класса «Риск для пациента»."
+            },
+            "formatting": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Число находок класса «Оформление»."
+            }
           }
         },
         "iks": {
@@ -70,35 +154,77 @@
           "description": "Индекс качества случая (ИКС), рассчитанный программой по оценкам разделов. Пустой объект, если не найден.",
           "additionalProperties": false,
           "properties": {
-            "value": { "type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "Значение ИКС от 0 до 100; null, если не рассчитан." },
-            "category": { "type": "string", "description": "Категория ИКС: высокое качество (90–100), удовлетворительно (75–89), требует улучшения (60–74), неудовлетворительно (0–59); у категории может быть приписка о потолке." }
+            "value": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Значение ИКС от 0 до 100; null, если не рассчитан."
+            },
+            "category": {
+              "type": "string",
+              "description": "Категория ИКС: высокое качество (90–100), удовлетворительно (75–89), требует улучшения (60–74), неудовлетворительно (0–59); у категории может быть приписка о потолке."
+            }
           }
         },
         "conclusion_code": {
           "type": "string",
-          "enum": ["60", "61", ""],
+          "enum": [
+            "60",
+            "61",
+            ""
+          ],
           "description": "Код пункта «Выводы (24)»: 60 — не соответствует протоколам и стандартам, 61 — соответствует. Пустая строка, если не определён."
         },
-        "noted": { "type": "string", "description": "Поле МИС «Обратить внимание»: короткая формулировка (до 100 знаков)." },
+        "noted": {
+          "type": "string",
+          "description": "Поле МИС «Обратить внимание»: короткая формулировка (до 100 знаков)."
+        },
         "human_review": {
           "type": "object",
           "description": "Показание для экспертизы человеком по критическим замечаниям К1–К5.",
           "additionalProperties": false,
-          "required": ["required", "criteria"],
+          "required": [
+            "required",
+            "criteria"
+          ],
           "properties": {
-            "required": { "type": "boolean", "description": "true, если отмечен хотя бы один критерий К1–К5 (экспертиза человеком обязательна)." },
+            "required": {
+              "type": "boolean",
+              "description": "true, если отмечен хотя бы один критерий К1–К5 (экспертиза человеком обязательна)."
+            },
             "criteria": {
               "type": "array",
               "description": "Критерии К1–К5 (в заключении всегда пять строк; пустой список, если раздел 3а не найден). К1 не отмечается при смерти паллиативного пациента (основание «смерть паллиативного пациента: К1 не отмечается»); угроза жизни в текущем случае отмечается как К1 и у паллиативного пациента.",
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["id", "criterion", "marked", "basis"],
+                "required": [
+                  "id",
+                  "criterion",
+                  "marked",
+                  "basis"
+                ],
                 "properties": {
-                  "id": { "type": "string", "pattern": "^К[1-5]$", "description": "Номер критерия: К1…К5." },
-                  "criterion": { "type": "string", "description": "Текст критерия." },
-                  "marked": { "type": "boolean", "description": "Критерий отмечен (☒)." },
-                  "basis": { "type": "string", "description": "Основание: ссылка на находку или запись; «—», если не отмечен." }
+                  "id": {
+                    "type": "string",
+                    "pattern": "^К[1-5]$",
+                    "description": "Номер критерия: К1…К5."
+                  },
+                  "criterion": {
+                    "type": "string",
+                    "description": "Текст критерия."
+                  },
+                  "marked": {
+                    "type": "boolean",
+                    "description": "Критерий отмечен (☒)."
+                  },
+                  "basis": {
+                    "type": "string",
+                    "description": "Основание: ссылка на находку или запись; «—», если не отмечен."
+                  }
                 }
               }
             }
@@ -110,13 +236,35 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["name", "mis_section_no", "mis_defect_codes", "score", "note"],
+            "required": [
+              "name",
+              "mis_section_no",
+              "mis_defect_codes",
+              "score",
+              "note"
+            ],
             "properties": {
-              "name": { "type": "string", "description": "Название раздела формы." },
-              "mis_section_no": { "type": "string", "pattern": "^(\\d{1,2})?$", "description": "Номер раздела МИС (9, 16, 17, 18, 19, 20, 21, 22, 23, 24). Пустая строка у «Работа медсестер» и «Сопроводительная терапия», номера которых в МИС не присвоены." },
-              "mis_defect_codes": { "type": "string", "description": "Отмеченные коды дефектов МИС (39–66) через запятую; пусто, если кодов нет." },
-              "score": { "type": "string", "description": "Оценка раздела: «1»…«5» со словами (5 без дефектов, 4 мелкие, 3 средние, 2 значимые, 1 грубые), либо «не применимо», либо «—» (данных недостаточно)." },
-              "note": { "type": "string", "description": "Примечание с доказательством (до 5 предложений); обязательно при оценке ниже 5." }
+              "name": {
+                "type": "string",
+                "description": "Название раздела формы."
+              },
+              "mis_section_no": {
+                "type": "string",
+                "pattern": "^(\\d{1,2})?$",
+                "description": "Номер раздела МИС (9, 16, 17, 18, 19, 20, 21, 22, 23, 24). Пустая строка у «Работа медсестер» и «Сопроводительная терапия», номера которых в МИС не присвоены."
+              },
+              "mis_defect_codes": {
+                "type": "string",
+                "description": "Отмеченные коды дефектов МИС (39–66) через запятую; пусто, если кодов нет."
+              },
+              "score": {
+                "type": "string",
+                "description": "Оценка раздела: «1»…«5» со словами (5 без дефектов, 4 мелкие, 3 средние, 2 значимые, 1 грубые), либо «не применимо», либо «—» (данных недостаточно)."
+              },
+              "note": {
+                "type": "string",
+                "description": "Примечание с доказательством (до 5 предложений); обязательно при оценке ниже 5."
+              }
             }
           }
         },
@@ -126,19 +274,65 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["no", "fsms_code", "rule", "form_section", "what", "standard", "how_to", "class", "confidence", "systemic_error", "nurse_code"],
+            "required": [
+              "no",
+              "fsms_code",
+              "rule",
+              "form_section",
+              "what",
+              "standard",
+              "how_to",
+              "class",
+              "confidence",
+              "systemic_error",
+              "nurse_code"
+            ],
             "properties": {
-              "no": { "type": "string", "description": "Номер находки: «Находка 1 (Главная)», «Находка 2» и так далее." },
-              "fsms_code": { "type": "string", "description": "Код ошибки по единому классификатору ФСМС (обязателен у каждой находки), например «6.1.2»." },
-              "rule": { "type": "string", "description": "Название правила и в скобках его код; код дефекта МИС после названия." },
-              "form_section": { "type": "string", "description": "Раздел формы с номером, например «Лечебные мероприятия (20)» или «Работа медсестер (Мс.4)»." },
-              "what": { "type": "string", "description": "Что выявлено (сутки, документ, значение), без идентификаторов и календарных дат." },
-              "standard": { "type": "string", "description": "Эталон: источник, пункт, статус." },
-              "how_to": { "type": "string", "description": "Как следовало поступить." },
-              "class": { "type": "string", "description": "Класс находки словами: «Повлияло на исход», «Риск для пациента», «Оформление»." },
-              "confidence": { "type": "string", "description": "Уверенность вывода: высокая, средняя, низкая." },
-              "systemic_error": { "type": "string", "description": "Номер системной ошибки из раздела 5 («Системная ошибка 1») или «—»." },
-              "nurse_code": { "type": "string", "pattern": "^(Мс\\.[1-9])?$", "description": "Рабочий код сестринской работы Мс.1–Мс.9; пусто, если находка не относится к сестринской работе." }
+              "no": {
+                "type": "string",
+                "description": "Номер находки: «Находка 1 (Главная)», «Находка 2» и так далее."
+              },
+              "fsms_code": {
+                "type": "string",
+                "description": "Код ошибки по единому классификатору ФСМС (обязателен у каждой находки), например «6.1.2»."
+              },
+              "rule": {
+                "type": "string",
+                "description": "Название правила и в скобках его код; код дефекта МИС после названия."
+              },
+              "form_section": {
+                "type": "string",
+                "description": "Раздел формы с номером, например «Лечебные мероприятия (20)» или «Работа медсестер (Мс.4)»."
+              },
+              "what": {
+                "type": "string",
+                "description": "Что выявлено (сутки, документ, значение), без идентификаторов и календарных дат."
+              },
+              "standard": {
+                "type": "string",
+                "description": "Эталон: источник, пункт, статус."
+              },
+              "how_to": {
+                "type": "string",
+                "description": "Как следовало поступить."
+              },
+              "class": {
+                "type": "string",
+                "description": "Класс находки словами: «Повлияло на исход», «Риск для пациента», «Оформление»."
+              },
+              "confidence": {
+                "type": "string",
+                "description": "Уверенность вывода: высокая, средняя, низкая."
+              },
+              "systemic_error": {
+                "type": "string",
+                "description": "Номер системной ошибки из раздела 5 («Системная ошибка 1») или «—»."
+              },
+              "nurse_code": {
+                "type": "string",
+                "pattern": "^(Мс\\.[1-9])?$",
+                "description": "Рабочий код сестринской работы Мс.1–Мс.9; пусто, если находка не относится к сестринской работе."
+              }
             }
           }
         },
@@ -148,20 +342,59 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["no", "error", "related_findings", "related_to", "link", "repeatability", "level", "recommendation"],
+            "required": [
+              "no",
+              "error",
+              "related_findings",
+              "related_to",
+              "link",
+              "repeatability",
+              "level",
+              "recommendation"
+            ],
             "properties": {
-              "no": { "type": "string", "description": "Номер: «Системная ошибка 1» и так далее." },
-              "error": { "type": "string", "description": "Суть системной ошибки одной фразой." },
-              "related_findings": { "type": "string", "description": "Связанные находки («Находка 1, 3»)." },
+              "no": {
+                "type": "string",
+                "description": "Номер: «Системная ошибка 1» и так далее."
+              },
+              "error": {
+                "type": "string",
+                "description": "Суть системной ошибки одной фразой."
+              },
+              "related_findings": {
+                "type": "string",
+                "description": "Связанные находки («Находка 1, 3»)."
+              },
               "related_to": {
                 "type": "string",
                 "description": "Категория связи (с чем связана). Допустимые категории: техническое обеспечение (оборудование, лаборатория, МИС); лекарственное и расходное обеспечение; внедрение новых практик или методик (протоколы, алгоритмы); организация процесса и маршрутизация; обучение и кадры; документооборот и оформление; нормативная база; другое.",
-                "examples": ["техническое обеспечение (оборудование, лаборатория, МИС)", "лекарственное и расходное обеспечение", "внедрение новых практик или методик (протоколы, алгоритмы)", "организация процесса и маршрутизация", "обучение и кадры", "документооборот и оформление", "нормативная база", "другое"]
+                "examples": [
+                  "техническое обеспечение (оборудование, лаборатория, МИС)",
+                  "лекарственное и расходное обеспечение",
+                  "внедрение новых практик или методик (протоколы, алгоритмы)",
+                  "организация процесса и маршрутизация",
+                  "обучение и кадры",
+                  "документооборот и оформление",
+                  "нормативная база",
+                  "другое"
+                ]
               },
-              "link": { "type": "string", "description": "Звено, где можно было прервать цепь ошибок." },
-              "repeatability": { "type": "string", "description": "Повторяемость: единичная или признаки системности." },
-              "level": { "type": "string", "description": "Уровень: врач, отделение, организация, ресурсы." },
-              "recommendation": { "type": "string", "description": "Рекомендация по устранению." }
+              "link": {
+                "type": "string",
+                "description": "Звено, где можно было прервать цепь ошибок."
+              },
+              "repeatability": {
+                "type": "string",
+                "description": "Повторяемость: единичная или признаки системности."
+              },
+              "level": {
+                "type": "string",
+                "description": "Уровень: врач, отделение, организация, ресурсы."
+              },
+              "recommendation": {
+                "type": "string",
+                "description": "Рекомендация по устранению."
+              }
             }
           }
         },
@@ -171,11 +404,25 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["finding", "code", "text"],
+            "required": [
+              "finding",
+              "code",
+              "text"
+            ],
             "properties": {
-              "finding": { "type": "string", "description": "Номер находки." },
-              "code": { "type": "string", "pattern": "^(Мс\\.[1-9])?$", "description": "Рабочий код Мс.1–Мс.9; пусто для строк «Данных о сестринской работе недостаточно» и «Ошибок не выявлено»." },
-              "text": { "type": "string", "description": "Остальные колонки строки через « · »: код и название, что выявлено, вероятная причина." }
+              "finding": {
+                "type": "string",
+                "description": "Номер находки."
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^(Мс\\.[1-9])?$",
+                "description": "Рабочий код Мс.1–Мс.9; пусто для строк «Данных о сестринской работе недостаточно» и «Ошибок не выявлено»."
+              },
+              "text": {
+                "type": "string",
+                "description": "Остальные колонки строки через « · »: код и название, что выявлено, вероятная причина."
+              }
             }
           }
         },
@@ -185,15 +432,46 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["addressee", "action", "control_term"],
+            "required": [
+              "addressee",
+              "action",
+              "control_term"
+            ],
             "properties": {
-              "addressee": { "type": "string", "description": "Адресат: лечащий врач, отделение, организация." },
-              "action": { "type": "string", "description": "Конкретное действие (1–3)." },
-              "control_term": { "type": "string", "description": "Срок контроля (в днях или сроком, без календарных дат)." }
+              "addressee": {
+                "type": "string",
+                "description": "Адресат: лечащий врач, отделение, организация."
+              },
+              "action": {
+                "type": "string",
+                "description": "Конкретное действие (1–3)."
+              },
+              "control_term": {
+                "type": "string",
+                "description": "Срок контроля (в днях или сроком, без календарных дат)."
+              }
             }
           }
         },
-        "ai_status": { "type": "string", "description": "Статус записи: «предварительная машинная экспертиза; итоговое решение, подписи и оценку врача выносит врач-эксперт»." }
+        "ai_status": {
+          "type": "string",
+          "description": "Статус записи: «предварительная машинная экспертиза; итоговое решение, подписи и оценку врача выносит врач-эксперт»."
+        },
+        "ai_model": {
+          "type": "object",
+          "description": "Модель ИИ, подготовившая проект: уровень модели, который сообщила платформа Claude (complex — наиболее мощная, default — стандартная, quick — быстрая), и идентификатор модели, если платформа его сообщила (иначе пустая строка).",
+          "additionalProperties": false,
+          "properties": {
+            "tier": {
+              "type": "string",
+              "description": "Уровень модели (complex, default, quick) или пустая строка, если не сообщён."
+            },
+            "model": {
+              "type": "string",
+              "description": "Идентификатор модели или пустая строка."
+            }
+          }
+        }
       }
     }
   }

@@ -135,7 +135,8 @@
       "ai_model": {
         "tier": "complex",
         "model": ""
-      }
+      },
+      "care_setting": "КС"
     }
   ]
 }

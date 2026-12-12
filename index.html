@@ -1943,12 +1943,18 @@ ${cat}
 Если данных нет — пустые массивы, "patient": null и "diagnoses": null.
 `;
 }
+/* дата и время из ответа ИИ или документа: ГГГГ-ММ-ДД[ ЧЧ:ММ], ДД.ММ.ГГГГ[ ЧЧ:ММ], ДД/ММ/ГГ, «8:00» без нуля; несуществующие даты (31.02) и будущее дальше суток отбрасываются */
 function normDT(s){
   if (typeof s !== "string") return null;
-  const m = s.trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/); if (!m) return null;
-  const y = +m[1], mo = +m[2], d = +m[3];
-  if (y < 1990 || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-  const noTime = !m[4], iso = `${m[1]}-${m[2]}-${m[3]}T${m[4] || "08"}:${m[5] || "00"}`;
+  const str = s.trim(); let y, mo, d, hh = null, mm = null, m;
+  if ((m = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2}))?/))) { y = +m[1]; mo = +m[2]; d = +m[3]; if (m[4] != null) { hh = +m[4]; mm = +m[5]; } }
+  else if ((m = str.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?:\D+(\d{1,2})[:.](\d{2}))?/))) {
+    d = +m[1]; mo = +m[2]; y = m[3].length === 4 ? +m[3] : (2000 + +m[3] > new Date().getFullYear() + 1 ? 1900 + +m[3] : 2000 + +m[3]);
+    if (m[4] != null) { hh = +m[4]; mm = +m[5]; }
+  } else return null;
+  if (y < 1990 || mo < 1 || mo > 12 || d < 1 || d > 31 || (hh != null && (hh > 23 || mm > 59))) return null;
+  if (new Date(y, mo - 1, d).getMonth() !== mo - 1) return null;
+  const noTime = hh == null, iso = `${y}-${pad2(mo)}-${pad2(d)}T${pad2(hh ?? 8)}:${pad2(mm ?? 0)}`;
   const t = tOf(iso); if (isNaN(t) || t > Date.now() + 24 * H) return null;
   return {iso, noTime};
 }
@@ -1963,6 +1969,7 @@ function mergeImport(R, raw, p, file, noPage){
   for (const x of Array.isArray(raw.values) ? raw.values : []) {
     const a = Array.isArray(x) ? x : [x?.datetime, x?.code, x?.value, x?.page];
     const dt = normDT(a[0]), code = String(a[1] || ""), i = im[code], v = Number(a[2]);
+    if (!dt && i && !code.startsWith("_") && Number.isFinite(v)) { R.badDate = (R.badDate || 0) + 1; (R.badDateEx ||= []).length < 3 && R.badDateEx.push(String(a[0] ?? "—").slice(0, 30)); }
     if (!dt || !i || code.startsWith("_") || !Number.isFinite(v)) continue;
     if (i.type === "sel" && !(i.vals || i.opts.map((_, k) => k)).includes(v)) continue;
     const key = `${dt.iso}|${code}`, ex = R.values.find(y => y.key === key);
@@ -1970,13 +1977,13 @@ function mergeImport(R, raw, p, file, noPage){
     R.values.push({key, dt:dt.iso, noTime:dt.noTime, code, value:v, page:pg(a[3]), file, bad:implausible(code, v), dup:have.has(`${dt.iso}|${code}|${v}`), alt:[]});
   }
   for (const x of Array.isArray(raw.events) ? raw.events : []) {
-    const dt = normDT(x?.datetime), title = str(x?.title, 120); if (!dt || !title) continue;
+    const dt = normDT(x?.datetime), title = str(x?.title, 120); if (!dt && title) R.badDate = (R.badDate || 0) + 1; if (!dt || !title) continue;
     const type = EVENT_TYPES[x.type] ? x.type : "other", key = `${dt.iso.slice(0, 10)}|${type}|${title.slice(0, 24).toLowerCase()}`;
     if (R.events.some(y => y.key === key)) continue;
     R.events.push({key, dt:dt.iso, noTime:dt.noTime, type, title, details:str(x.details, 400), page:pg(x.page), file});
   }
   for (const x of Array.isArray(raw.imaging) ? raw.imaging : []) {
-    const dt = normDT(x?.datetime), text = str(x?.text, 1800); if (!dt || !text) continue;
+    const dt = normDT(x?.datetime), text = str(x?.text, 1800); if (!dt && text) R.badDate = (R.badDate || 0) + 1; if (!dt || !text) continue;
     const key = `${dt.iso.slice(0, 10)}|${str(x.modality, 20)}|${text.slice(0, 40)}`;
     if (R.imaging.some(y => y.key === key)) continue;
     R.imaging.push({key, dt:dt.iso, noTime:dt.noTime, modality:str(x.modality, 40) || "Другое", region:str(x.region, 80), text, findings:(Array.isArray(x.findings) ? x.findings : []).filter(f => IMG_FIND[f]), page:pg(x.page), file});
@@ -3704,6 +3711,7 @@ function openImportDialog(asNew){
         }
         bar.style.width = `${Math.round((k + 1) / todo.length * 100)}%`;
       }
+      if (R.badDate) R.skipped.push(`У ${R.badDate} записей не удалось определить дату${R.badDateEx && R.badDateEx.length ? ` (например: ${R.badDateEx.join("; ")})` : ""} или она в будущем — они не внесены. Проверьте даты в документе (допустимы ГГГГ-ММ-ДД и ДД.ММ.ГГГГ).`);
       status(`Готово: файлов ${R.files.length}${R.pages ? `, страниц PDF ${R.pages}` : ""}${deidOn ? `, скрыто персональных фрагментов ${R.hidden}` : ""}, показателей ${R.values.length}, событий ${R.events.length}, исследований ${R.imaging.length}, курсов лечения ${R.courses.length}.`);
     } catch(e) {
       status("");
@@ -3823,7 +3831,7 @@ function openImportDialog(asNew){
       if (S.obs && !S.obs.busy && nowLocal() > S.obs.when) S.obs.when = nowLocal();
       $("#dlgImport").close();
       if (isNew) selectPatient(pid);
-      S.toast = {crit:false, text:`${isNew ? `Пациент «${newName}» создан. ` : ""}Из документов автоматически внесено записей: ${rows.length}. Шкалы рассчитаны ретроспективно; хронология, дашборд и графики обновлены.`};
+      S.toast = {crit:false, text:`${isNew ? `Пациент «${newName}» создан. ` : ""}Из документов автоматически внесено записей: ${rows.length}. Шкалы рассчитаны ретроспективно; хронология, дашборд и графики обновлены.${R.skipped.length ? ` Не внесено: ${R.skipped.join(" ")}` : ""}`, crit:R.skipped.length > 0};
       S.view = R.courses.length || f.doctype.value === "discharge" ? "dash" : "course"; renderTabs(); renderBody();
     } catch(e) { msg.textContent = storeErr(e); save.disabled = false; f._auto = false; status(""); }
   };
@@ -4081,6 +4089,11 @@ function obsIdle(by){ return {when:nowLocal(), by:by || "", fields:{}, sel:{}, e
 const YN = ["нет", "есть"], YN2 = ["нет", "да"];
 const OBS_TPL = {
   heme:{title:"Гематологический статус", rows:[
+    {k:"ecog", l:"Состояние по шкале ECOG", t:"one", o:["0 — полностью активен", "1 — ограничена тяжёлая нагрузка", "2 — обслуживает себя, не работает", "3 — ограниченное самообслуживание, в постели > 50 % времени", "4 — полностью обездвижен"]},
+    {k:"ln", l:"Периферические лимфатические узлы", t:"one", o:["не увеличены", "увеличены"]},
+    {k:"lng", l:"Группы увеличенных лимфатических узлов", t:"many", o:["шейные", "подчелюстные", "надключичные", "подмышечные", "паховые", "другие"], show:s => s.ln === "увеличены"},
+    {k:"lns", l:"Размеры (см), консистенция, подвижность, болезненность", t:"text", show:s => s.ln === "увеличены"},
+    {k:"hsm", l:"Печень и селезёнка (размеры, см; по краю рёберной дуги или УЗИ)", t:"text"},
     {k:"bleed", l:"Геморрагический синдром (шкала ВОЗ)", t:"one", o:["нет", "1 ст. (петехии, экхимозы, носовое кровотечение до 1 ч)", "2 ст. (умеренная кровопотеря без трансфузии)", "3 ст. (кровопотеря, требующая трансфузии)", "4 ст. (угрожающее жизни, внутричерепное)"]},
     {k:"bleedw", l:"Локализация кровотечения", t:"text", show:s => !!s.bleed && s.bleed !== "нет"},
     {k:"muc", l:"Мукозит полости рта (шкала ВОЗ)", t:"one", o:["нет", "1 ст.", "2 ст.", "3 ст.", "4 ст."]},
@@ -4207,15 +4220,18 @@ function obsDocRows(d){
 const sgn = (x, d) => `${x > 0 ? "+" : x < 0 ? "−" : "±"}${fNum(Math.abs(x), d)}`;
 const objLine = g => `${g.g}: ${g.items.map(x => `${x.name} ${x.val}${x.unit ? " " + x.unit : ""}${x.flag ? " " + x.flag : ""}`).join("; ")}.`;
 
+/* витальные показатели старше окна расчёта (12 ч), но внесённые за 48 ч до последних данных, остаются в панели осмотра и дневнике */
+const OBS_EXT = ["sbp", "dbp", "hr", "rr", "spo2", "temp"];
+const obsExt = (c, sorted, T) => { if (!OBS_EXT.includes(c) || T == null) return null; const s = seriesOf(sorted, c, T - 48 * H, T); return s.length ? {v:s[s.length - 1].v, t:s[s.length - 1].t} : null; };
 function obsData(p, entries, whenIso){
   const W = tOf(whenIso || nowLocal()) + 60e3, ents = entries.filter(e => tOf(e.takenAt) <= W);
   const im = indMap(p), sorted = sortAsc(ents), r = evaluate(ents, p), st = r.st || {}, v = c => st[c]?.v, T = r.T, d = r.der || {};
   const flagOf = (c, x) => { const i = im[c]; if (!i || c === "o2" || c === "vent") return ""; if (isCrit(c, x)) return "крит."; if (!isOut(i, x)) return ""; return i.type === "sel" ? "откл." : i.lo != null && x < i.lo ? "↓" : "↑"; };
-  const derV = c => c === "_ag" ? (d._agc ?? d._ag) : d[c];
+  const derV = c => c === "_ag" ? (d._agc ?? d._ag) : c === "_map" && d._map == null ? (() => { const a = st.sbp || obsExt("sbp", sorted, T), b = st.dbp || obsExt("dbp", sorted, T); return a && b ? (a.v + 2 * b.v) / 3 : undefined; })() : d[c];
   const objective = OBS_GROUPS.map(([g, codes]) => ({g, items:codes.map(c => {
     const i = im[c]; if (!i) return null;
     if (c.startsWith("_")) { const x = derV(c); return x == null ? null : {name:i.name + (c === "_ag" && d._agc != null ? " с поправкой на альбумин" : ""), val:fNum(x, i.d), unit:i.unit, flag:flagOf(c, x), t:null}; }
-    const s = st[c]; if (!s) return null;
+    const s = st[c] || obsExt(c, sorted, T); if (!s) return null;
     return {name:i.name, val:i.type === "sel" ? String(optLabel(i, s.v)) : fNum(s.v, i.d), unit:i.type === "sel" ? "" : i.unit, flag:flagOf(c, s.v), t:s.t};
   }).filter(Boolean)})).filter(x => x.items.length);
 
@@ -4316,7 +4332,11 @@ function obsPanelHTML(p){
 function obsForm(p, d, anon){
   const O = S.obs, r = d.r, st = r.st || {}, im = indMap(p), T = d.T, W = d.W;
   const ents = S.entries.filter(e => tOf(e.takenAt) <= W), sorted = sortAsc(ents), dayW = toLocalDate(W);
-  const v = c => st[c]?.v, F = id => (O.fields[id] || "").trim();
+  /* витальные показатели старше окна расчёта (12 ч), но внесённые за 48 ч до последних данных, всё равно попадают в дневник — с пометкой времени */
+  const EXT = ["sbp", "dbp", "hr", "rr", "spo2", "temp"];
+  const ext = c => { if (!EXT.includes(c) || T == null || st[c]) return null; const s = seriesOf(sorted, c, T - 48 * H, T); return s.length ? s[s.length - 1] : null; };
+  const v = c => st[c]?.v ?? ext(c)?.v, F = id => (O.fields[id] || "").trim();
+  const late = codes => { const xs = codes.map(ext).filter(Boolean); return xs.length ? ` (по данным от ${fDT(xs.reduce((m, x) => tOf(x.t) > tOf(m.t) ? x : m).t)})` : ""; };
   const has = x => x != null && x !== "" && !(typeof x === "number" && isNaN(x));
   const num = (c, x) => fNum(x, im[c]?.d ?? 1);
   const val = c => has(v(c)) ? fmtV(im[c], v(c)) : null;
@@ -4326,7 +4346,7 @@ function obsForm(p, d, anon){
   const trend = (c, h) => { const s = ser(c, h); if (s.length < 2) return null; const a = s[0].v, b = s[s.length - 1].v; return `${num(c, a)} → ${num(c, b)} ${arrow(a, b)}`; };
   const prev = c => { const s = ser(c, 72); return s.length >= 2 ? s[s.length - 2] : null; };
   const join = (a, sep) => a.filter(Boolean).join(sep || ". ");
-  const g = v("gcs"), avpu = v("avpu"), rass = v("rass"), vent = v("vent"), o2 = v("o2"), map = r.der?._map, bal = fluidAt(sorted, T ?? W, 24, p);
+  const g = v("gcs"), avpu = v("avpu"), rass = v("rass"), vent = v("vent"), o2 = v("o2"), map = has(r.der?._map) ? r.der._map : (v("sbp") != null && v("dbp") != null ? (v("sbp") + 2 * v("dbp")) / 3 : null), bal = fluidAt(sorted, T ?? W, 24, p);
   const w = Number(p.weight) || null, a = d.head.age;
   const medList = (p.meds || []).map(m => ({name:m.name, dose:m.dose, route:m.route, freq:m.freq, start:(m.start || "").slice(0, 10) || dayW}));
   const active = medList.concat(allCourses(p, ents).filter(c => !c.current)).filter(c => c.start <= dayW && (!c.stop || c.stop >= dayW));
@@ -4366,6 +4386,7 @@ function obsForm(p, d, anon){
     join([cnt("wbc", "Лейкоциты", "×10⁹/л"), cnt("hb", "гемоглобин", "г/л"), cnt("plt", "тромбоциты", "×10⁹/л"), cnt("blasts", "бласты в крови", "%")], "; ") ? join([cnt("wbc", "Лейкоциты", "×10⁹/л"), cnt("hb", "гемоглобин", "г/л"), cnt("plt", "тромбоциты", "×10⁹/л"), cnt("blasts", "бласты в крови", "%")], "; ") + "." : "",
     tlsM ? "Маркёры лизиса опухоли: " + tlsM + "." : "",
     it("Ферритин", val("ferr"), "мкг/л") ? it("Ферритин", val("ferr"), "мкг/л") + (it("триглицериды", val("tg"), "ммоль/л") ? "; " + it("триглицериды", val("tg"), "ммоль/л") : "") + "." : "",
+    (() => { const ec = latestScale(ents, "ecog"); return ec && !(O.sel.heme && O.sel.heme.ecog) ? `Состояние по шкале ECOG: ${ec.score} — ${SCALES.ecog.items[0].opts[ec.score].replace(/^\d — /, "")} (оценка ${fDT(ec.at)}).` : ""; })(),
     hs && hs.febrile ? `Фебрильная нейтропения: T max ${fNum(hs.tmax, 1)} °C за 24 ч; антибактериальная терапия ${hs.abx.length ? hs.abx.map(c => c.name).join(", ") + (hs.abxDay ? ` (сутки ${hs.abxDay})` : "") : "не назначена"}.` : "",
     F("heme")
   ]);
@@ -4389,21 +4410,21 @@ function obsForm(p, d, anon){
   section("4. КОЖНЫЕ ПОКРОВЫ И МИКРОЦИРКУЛЯЦИЯ", [
     F("skin"),
     braden ? `Шкала Braden: ${braden.score}.` : "",
-    has(v("temp")) ? `T тела: ${num("temp", v("temp"))} °C${tAll.length > 1 ? ` (мин/макс за 24 ч: ${num("temp", tMin)} / ${num("temp", tMax)})` : ""}.` : ""
+    has(v("temp")) ? `T тела: ${num("temp", v("temp"))} °C${late(["temp"])}${tAll.length > 1 ? ` (мин/макс за 24 ч: ${num("temp", tMin)} / ${num("temp", tMax)})` : ""}.` : ""
   ]);
 
   const br = vent === 2 ? "ИВЛ" : vent === 1 ? "НИВЛ или высокопоточная оксигенация" : o2 === 1 ? "кислородная поддержка" : (vent === 0 || o2 === 0) ? "спонтанное" : null;
   const pf = r.der?._pf;
   section("5. СИСТЕМА ДЫХАНИЯ", [
     br ? `Дыхание: ${br}${o2 === 1 && vent !== 2 && has(v("fio2")) ? `, FiO₂ ${num("fio2", v("fio2"))} %` : ""}.` : "",
-    join([it("ЧДД", val("rr"), "/мин"), it("SpO₂", val("spo2"), "%") && it("SpO₂", val("spo2"), "%") + (has(v("fio2")) ? ` (FiO₂ ${num("fio2", v("fio2"))})` : ""), has(pf) ? `PaO₂/FiO₂ = ${fNum(pf, 0)}` : "", it("PaO₂", val("po2"), "мм рт. ст."), it("pCO₂", val("pco2"), "мм рт. ст.")], ", ") + (has(v("rr")) || has(v("spo2")) || has(pf) || has(v("po2")) ? "." : ""),
+    (() => { const s = join([it("ЧДД", val("rr"), "/мин"), it("SpO₂", val("spo2"), "%") && it("SpO₂", val("spo2"), "%") + (has(v("fio2")) ? ` (FiO₂ ${num("fio2", v("fio2"))})` : ""), has(pf) ? `PaO₂/FiO₂ = ${fNum(pf, 0)}` : "", it("PaO₂", val("po2"), "мм рт. ст."), it("pCO₂", val("pco2"), "мм рт. ст.")], ", "); return s ? s + late(["rr", "spo2"]) + "." : ""; })(),
     (vent === 2 || vent === 1) ? (join([it("Vt", val("vt"), "мл"), it("PEEP", val("peep")), it("Ppeak", val("ppeak")), it("Pplat", val("plat") ?? val("pplat")), r.der?._dp != null ? `движущее давление ${fNum(r.der._dp, 0)}` : "", r.der?._vtkg != null ? `Vt ${fNum(r.der._vtkg, 1)} мл/кг ДМТ` : ""], ", ") ? "Параметры ИВЛ: " + join([it("Vt", val("vt"), "мл"), it("PEEP", val("peep")), it("Ppeak", val("ppeak")), it("Pplat", val("pplat")), r.der?._dp != null ? `движущее давление ${fNum(r.der._dp, 0)}` : "", r.der?._vtkg != null ? `Vt ${fNum(r.der._vtkg, 1)} мл/кг ДМТ` : ""], ", ") + "." : "") : "",
     F("resp")
   ]);
 
   const vl = vaso.map(c => { const s = ser(c, 24), t = s.length >= 2 ? `, динамика за 24 ч: ${s[s.length - 1].v > s[0].v ? "↑" : s[s.length - 1].v < s[0].v ? "↓" : "без изменений"} (с ${num(c, s[0].v)} до ${num(c, s[s.length - 1].v)})` : ""; return `${im[c].name} ${num(c, v(c))} ${im[c].unit}${t}`; });
   section("6. ГЕМОДИНАМИКА", [
-    join([has(v("sbp")) && has(v("dbp")) ? `АД ${val("sbp")}/${val("dbp")} мм рт. ст.` : it("АД систолическое", val("sbp"), "мм рт. ст."), has(map) ? `АДср (MAP) ${fNum(map, 0)} мм рт. ст.${map < 65 ? " — ниже цели 65" : ""}` : "", it("ЧСС", val("hr"), "/мин")], ", ") ? join([has(v("sbp")) && has(v("dbp")) ? `АД ${val("sbp")}/${val("dbp")} мм рт. ст.` : it("АД систолическое", val("sbp"), "мм рт. ст."), has(map) ? `АДср (MAP) ${fNum(map, 0)} мм рт. ст.${map < 65 ? " — ниже цели 65" : ""}` : "", it("ЧСС", val("hr"), "/мин")], ", ") + "." : "",
+    (() => { const s = join([has(v("sbp")) && has(v("dbp")) ? `АД ${val("sbp")}/${val("dbp")} мм рт. ст.` : it("АД систолическое", val("sbp"), "мм рт. ст."), has(map) ? `АДср (MAP) ${fNum(map, 0)} мм рт. ст.${map < 65 ? " — ниже цели 65" : ""}` : "", it("ЧСС", val("hr"), "/мин")], ", "); return s ? s + late(["sbp", "dbp", "hr"]) + "." : ""; })(),
     vl.length ? "Вазопрессоры / инотропы: " + vl.join("; ") + "." : "",
     has(lastLac) ? `Лактат ${num("lac", lastLac)} ммоль/л${pl ? ` (предыдущий ${num("lac", pl.v)}, ${fDT(pl.t)})` : ""}${clear != null ? `, клиренс лактата ${fNum(clear, 0)} %` : ""}.` : "",
     F("cardio")

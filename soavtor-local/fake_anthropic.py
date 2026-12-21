@@ -16,7 +16,7 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         req = json.loads(self.rfile.read(n))
         size = sum(len(m["content"].encode("utf-8")) for m in req["messages"])
-        if self.headers.get("x-api-key") != "test":
+        if not (self.headers.get("x-api-key") or "").startswith("test"):
             return self._json(401, {"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}})
         if size > int(sys.argv[1] if len(sys.argv) > 1 else 10**9):
             return self._json(400, {"type": "error", "error": {"type": "invalid_request_error", "message": "prompt is too long: 250000 tokens > 200000 maximum"}})

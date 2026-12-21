@@ -88,4 +88,38 @@
     if (name === "downloads") return downloads;
     return null;
   } };
+
+  /* Панель «Ключ API»: ввод ключа прямо на странице, без правки файла .env */
+  function keyPanel() {
+    var css = document.createElement("style");
+    css.textContent = "#kp-btn{position:fixed;right:max(12px,env(safe-area-inset-right,0px));bottom:12px;z-index:9999;font:13px system-ui,sans-serif;padding:7px 12px;border-radius:18px;border:1px solid #8a98a5;background:#fff;color:#1c2630;cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.2)}" +
+      "#kp-btn.bad{background:#fbe4df;border-color:#a8321f;color:#a8321f}#kp-btn.ok::before{content:'';display:inline-block;width:8px;height:8px;border-radius:4px;background:#1f7a45;margin-right:6px}" +
+      "#kp-box{position:fixed;right:12px;bottom:56px;z-index:9999;width:min(360px,calc(100vw - 24px));background:#fff;color:#1c2630;border:1px solid #8a98a5;border-radius:10px;padding:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.25)}" +
+      "#kp-box input{width:100%;box-sizing:border-box;padding:7px 9px;margin:6px 0;border:1px solid #8a98a5;border-radius:6px;font:14px monospace}#kp-box button{padding:6px 11px;border-radius:6px;border:1px solid #8a98a5;background:#fff;cursor:pointer;margin-right:6px}" +
+      "#kp-box button.p{background:#1d6a73;color:#fff;border-color:#1d6a73}#kp-msg{margin-top:6px;font-size:13px}";
+    document.head.appendChild(css);
+    var btn = document.createElement("button"); btn.id = "kp-btn"; btn.type = "button"; btn.textContent = "Ключ API";
+    var box = document.createElement("div"); box.id = "kp-box"; box.hidden = true;
+    box.innerHTML = '<b>Ключ API Claude</b><div style="font-size:13px;color:#5d6b78">Создайте ключ в консоли platform.claude.com (Settings, API keys). Он сохранится в файле .env на этом компьютере и никуда, кроме API Claude, не уходит.</div>' +
+      '<input id="kp-in" type="password" autocomplete="off" placeholder="sk-ant-..."><div><button class="p" id="kp-save" type="button">Сохранить и проверить</button><button id="kp-clear" type="button">Удалить ключ</button></div><div id="kp-msg"></div>';
+    document.body.appendChild(btn); document.body.appendChild(box);
+    var msg = box.querySelector("#kp-msg"), inp = box.querySelector("#kp-in");
+    function status() {
+      fetch("/api/status").then(function (r) { return r.json(); }).then(function (j) {
+        btn.className = j.key ? "ok" : "bad"; btn.textContent = j.key ? "Ключ API: задан" : "Ключ API: не задан";
+        if (!j.key && !window.__kpOpened) { window.__kpOpened = true; box.hidden = false; }
+      }).catch(function () {});
+    }
+    function post(body) {
+      msg.textContent = "Проверяю…";
+      return fetch("/api/key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+        .then(function (r) { return r.json(); }).then(function (j) { msg.textContent = j.message || ""; msg.style.color = j.ok ? "#1f7a45" : "#a8321f"; if (j.ok) inp.value = ""; status(); })
+        .catch(function () { msg.textContent = "нет связи с локальным сервером"; msg.style.color = "#a8321f"; });
+    }
+    btn.onclick = function () { box.hidden = !box.hidden; };
+    box.querySelector("#kp-save").onclick = function () { if (inp.value.trim()) post({ key: inp.value.trim() }); else { msg.textContent = "Вставьте ключ."; msg.style.color = "#a8321f"; } };
+    box.querySelector("#kp-clear").onclick = function () { post({ clear: true }); };
+    status();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", keyPanel); else keyPanel();
 })();

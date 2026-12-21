@@ -40,6 +40,24 @@ STATS = {"requests": 0, "in_bytes": 0, "out_chars": 0}
 OK_EXT = (".txt", ".md", ".docx", ".fb2", ".epub", ".pdf", ".zip")
 
 
+def write_env_key(key):
+    p = os.path.join(HERE, ".env")
+    lines = open(p, encoding="utf-8-sig").read().splitlines() if os.path.exists(p) else []
+    out, done = [], False
+    for ln in lines:
+        if ln.strip().startswith("ANTHROPIC_API_KEY") and "=" in ln:
+            if not done:
+                out.append("ANTHROPIC_API_KEY=" + key)
+                done = True
+        else:
+            out.append(ln)
+    if not done:
+        out.insert(0, "ANTHROPIC_API_KEY=" + key)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) + "\n")
+    os.environ["ANTHROPIC_API_KEY"] = key
+
+
 # ---------- распаковка ----------
 def find_unpacker():
     """Возвращает (вид, путь). 7-Zip надёжнее всего, запасной вариант: tar на libarchive (bsdtar)."""
@@ -197,9 +215,47 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/api/unpack":
             return self.unpack_req()
+        if self.path == "/api/key":
+            return self.key_req()
         if self.path != "/api/sample":
             return self._send(404, "not found", "text/plain; charset=utf-8")
         self.sample_req()
+
+    def key_req(self):
+        """Сохраняет ключ в .env рядом с программой, проверяет его пробным запросом. Сам ключ в ответ не возвращается."""
+        global API_KEY
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            req = json.loads(self.rfile.read(n).decode("utf-8"))
+        except Exception:
+            return self._send(400, json.dumps({"ok": False, "message": "непонятный запрос"}), "application/json; charset=utf-8")
+        key = str(req.get("key", "")).strip()
+        if req.get("clear"):
+            key = ""
+        if key and (len(key) < 20 or any(c.isspace() for c in key)):
+            return self._send(200, json.dumps({"ok": False, "message": "Это не похоже на ключ API: он длинный, без пробелов, начинается с sk-ant-"}), "application/json; charset=utf-8")
+        old = API_KEY
+        API_KEY = key
+        result = {"ok": True, "key": bool(key), "message": "Ключ удалён." if not key else ""}
+        if key:
+            try:
+                r = urllib.request.Request(BASE + "/v1/messages", method="POST", data=json.dumps({"model": MODELS["default"], "max_tokens": 1, "messages": [{"role": "user", "content": "ок"}]}).encode("utf-8"),
+                                           headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
+                urllib.request.urlopen(r, timeout=60).read()
+                result["message"] = "Ключ принят и сохранён в файле .env."
+            except urllib.error.HTTPError as e:
+                code, msg = classify(e.code, e.read().decode("utf-8", "replace"))
+                if code in ("not_granted",) and e.code in (401, 403):
+                    API_KEY = old
+                    return self._send(200, json.dumps({"ok": False, "message": msg}, ensure_ascii=False), "application/json; charset=utf-8")
+                result["message"] = "Ключ сохранён, но пробный запрос не прошёл (%s). Проверьте остаток на счёте API." % msg
+            except Exception as e:
+                result["message"] = "Ключ сохранён, но связаться с API не удалось: %s" % e
+        try:
+            write_env_key(key)
+        except Exception as e:
+            result["message"] += " Не удалось записать .env (%s): ключ действует до закрытия программы." % e
+        self._send(200, json.dumps(result, ensure_ascii=False), "application/json; charset=utf-8")
 
     def unpack_req(self):
         n = int(self.headers.get("Content-Length") or 0)

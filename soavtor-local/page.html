@@ -81,6 +81,7 @@ button{font-family:var(--ui)}
 .opts label{text-transform:none;letter-spacing:0;font-size:13px;display:flex;gap:5px;align-items:center;margin:0;color:var(--mute)}
 .opts select{width:auto;padding:3px 6px}
 .hint{font-size:12px;color:var(--mute)}
+mark{background:var(--prob-bg);color:inherit;border-radius:2px;padding:0 1px}
 .drop{border:1px dashed var(--line);border-radius:8px;padding:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .drop.over{border-color:var(--accent);background:var(--accent-soft)}
 .tabs button{padding:10px 4px;font-size:13px}
@@ -179,6 +180,8 @@ button{font-family:var(--ui)}
       <div id="canonMsg" class="hint"></div>
       <button class="btn" id="canonStop" type="button" hidden>Остановить</button>
       <div id="proposals"></div>
+      <div class="row"><input type="text" id="canonQ" placeholder="Поиск по канону: слова через пробел" style="flex:1;min-width:120px"><button class="btn" id="canonQClear" type="button" hidden>Сбросить</button></div>
+      <div id="canonFound" class="hint"></div>
       <div id="canonList" style="display:flex;flex-direction:column;gap:6px"></div>
       <div class="row">
         <button class="btn" id="canonExport" type="button">Сохранить файл</button>
@@ -291,16 +294,30 @@ function passportText(){
 var EXAMPLE={title:"«Перевал», исторический роман",when:"Семиречье, 1880-е годы",pov:"Третье лицо, ограниченное героем (Асан)",tone:"Сдержанный, короткие фразы, мало эпитетов, много бытовых деталей",reader:"Взрослый читатель, любящий историческую прозу",chars:"Асан, 34 года, степной проводник, говорит скупо, цель — вывести караван до снега, слабость — гордость.\nМарфа, 28 лет, дочь переселенца-казака, говорит быстро и насмешливо, цель — найти брата, слабость — недоверие к людям.",plot:"Асан берётся провести караван через перевал до первых снегов. В караване едет Марфа, ищущая брата. Из-за спора о маршруте группа делится. Асан теряет часть груза, но спасает людей. Он выбирает долг вместо гордости.",struct:"Три части. Сейчас пишу вторую главу второй части.",rules:"Асан не погибает. Марфа остаётся с караваном до финала.",sample:"",lang:"Русский, современная орфография"};
 
 /* ---------- canon ---------- */
+function normQ(x){return String(x).toLowerCase().replace(/ё/g,"е")}
 function renderCanon(){
   var box=$("canonList");box.textContent="";
+  var q=normQ($("canonQ").value).split(/\s+/).filter(Boolean),shown=0;
   state.canon.forEach(function(c,i){
+    var nc=normQ(c);
+    if(q.length&&!q.every(function(w){return nc.indexOf(w)>=0}))return;
+    shown++;
     var d=document.createElement("div");d.className="canon-item";
-    var s=document.createElement("span");s.textContent=c;
+    var s=document.createElement("span");
+    if(q.length){
+      var marks=[];q.forEach(function(w){var from=0,k;while((k=nc.indexOf(w,from))>=0){marks.push([k,k+w.length]);from=k+w.length}});
+      marks.sort(function(x,y){return x[0]-y[0]});
+      var pos=0;marks.forEach(function(m){if(m[0]<pos)return;s.appendChild(document.createTextNode(c.slice(pos,m[0])));var mk=document.createElement("mark");mk.textContent=c.slice(m[0],m[1]);s.appendChild(mk);pos=m[1]});
+      s.appendChild(document.createTextNode(c.slice(pos)));
+    }else s.textContent=c;
     var b=document.createElement("button");b.type="button";b.textContent="×";b.setAttribute("aria-label","Удалить");
     b.onclick=function(){state.canon.splice(i,1);save();renderCanon()};
     d.appendChild(s);d.appendChild(b);box.appendChild(d);
   });
   if(!state.canon.length){var e=document.createElement("div");e.className="hint";e.textContent="Канон пока пуст. Добавьте факты вручную или предложите их из ответа соавтора.";box.appendChild(e)}
+  else if(q.length&&!shown){var e2=document.createElement("div");e2.className="hint";e2.textContent="Ничего не найдено. Попробуйте меньше слов или другую форму слова.";box.appendChild(e2)}
+  $("canonFound").textContent=q.length?"Найдено "+shown+" из "+state.canon.length+".":"";
+  $("canonQClear").hidden=!q.length;
   $("canonCount").textContent=state.canon.length?"("+state.canon.length+")":"";
 }
 function addCanon(t){t=(t||"").trim();if(!t||state.canon.indexOf(t)>=0)return;state.canon.push(t);save();renderCanon()}
@@ -1012,6 +1029,8 @@ function importCanonJson(f){
     writePassport();renderCanon();updateFill();save();canonMsg("Канон и паспорт загружены.");
   });
 }
+$("canonQ").addEventListener("input",renderCanon);
+$("canonQClear").onclick=function(){$("canonQ").value="";renderCanon();$("canonQ").focus()};
 $("canonStop").onclick=function(){if(canonCtrl)canonCtrl.abort()};
 $("canonImport").onchange=async function(){
   var fs=Array.prototype.slice.call(this.files||[]);this.value="";canonMsg("");

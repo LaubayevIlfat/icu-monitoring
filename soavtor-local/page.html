@@ -85,10 +85,11 @@ button{font-family:var(--ui)}
 .pfbox{border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;background:var(--bg)}
 .chk{display:flex;gap:6px;align-items:flex-start;text-transform:none!important;letter-spacing:0!important;font-size:13px!important;color:var(--ink)!important}
 .anbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--accent-soft);border-radius:8px;padding:6px 10px;font-size:13px}
+.msg.ai details .msg{margin-top:4px}
 mark{background:var(--prob-bg);color:inherit;border-radius:2px;padding:0 1px}
 .drop{border:1px dashed var(--line);border-radius:8px;padding:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .drop.over{border-color:var(--accent);background:var(--accent-soft)}
-.tabs button{padding:10px 4px;font-size:13px}
+.tabs button{padding:10px 2px;font-size:12px}
 .chap{background:var(--bg);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
 .chap .nm{display:flex;gap:6px;align-items:flex-start;font-weight:500;font-size:14px}
 .chap .nm span{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -125,6 +126,7 @@ mark{background:var(--prob-bg);color:inherit;border-radius:2px;padding:0 1px}
       <button role="tab" id="tabC" aria-selected="false">Канон <span id="canonCount"></span></button>
       <button role="tab" id="tabH" aria-selected="false">Главы <span id="chCount"></span></button>
       <button role="tab" id="tabL" aria-selected="false">Книги <span id="libCount"></span></button>
+      <button role="tab" id="tabR" aria-selected="false">Разбор</button>
     </div>
 
     <div class="pane" id="paneP">
@@ -188,6 +190,20 @@ mark{background:var(--prob-bg);color:inherit;border-radius:2px;padding:0 1px}
       <div class="hint">Для личной работы над стилем. Соавтор перенимает приёмы и не копирует фразы. Чужие тексты не публикуйте под своим именем.</div>
     </div>
 
+    <div class="pane" id="paneR" hidden>
+      <div class="hint">Полный разбор по главам: программа находит главы, разбирает каждую отдельно (кратко, герои, время и место, сцены, факты для канона, правки), а в конце делает сквозной разбор всей книги: арки героев, темп, нестыковки между главами, главные правки.</div>
+      <div><label for="rvSrc">Что разбирать</label><select id="rvSrc"></select></div>
+      <div id="rvStat" class="hint"></div>
+      <div class="row">
+        <button class="btn primary" id="rvRun" type="button">Начать полный разбор</button>
+        <button class="btn" id="rvStop" type="button" hidden>Остановить</button>
+      </div>
+      <div id="rvMsg" class="hint"></div>
+      <div class="row"><button class="btn" id="rvReport" type="button" disabled>Открыть отчёт</button><button class="btn" id="rvReset" type="button" disabled>Сбросить разбор</button></div>
+      <div id="rvList" style="display:flex;flex-direction:column;gap:6px"></div>
+      <div class="hint">Каждая глава это отдельный запрос к Claude. Если разбор прервался, нажмите кнопку снова: готовые главы не пересчитываются. Итог разбора передаётся соавтору в диалоге.</div>
+    </div>
+
     <div class="pane" id="paneC" hidden>
       <div class="hint">Канон: что в книге установлено и не должно противоречить себе. Модель использует его при каждой проверке.</div>
       <div class="row"><input type="text" id="canonNew" placeholder="Например: Асан хромает на левую ногу" style="flex:1;min-width:140px"><button class="btn primary" id="canonAdd" type="button">Добавить</button></div>
@@ -209,7 +225,8 @@ mark{background:var(--prob-bg);color:inherit;border-radius:2px;padding:0 1px}
 
   <main class="panel chat">
     <div class="log" id="log" aria-live="polite"></div>
-    <div class="compose">
+    <div class="log" id="repView" hidden></div>
+    <div class="compose" id="compose">
       <div id="anBar" class="anbar" hidden><span id="anText"></span><button class="btn" id="anStop" type="button">Остановить</button></div>
       <div class="chips" id="chips"></div>
       <div class="inrow">
@@ -353,7 +370,7 @@ function showProposals(items){
 
 /* ---------- chat ---------- */
 function buildInput(lib){
-  var head=SYSTEM+"\n\n# ПАСПОРТ ПРОЕКТА\n"+passportText()+"\n\n# КАНОН КНИГИ\n"+(state.canon.length?state.canon.map(function(c,i){return (i+1)+". "+c}).join("\n"):"(пока пуст)")+chaptersBlock()+(lib||"")+"\n\nНиже идёт диалог с автором.";
+  var head=SYSTEM+"\n\n# ПАСПОРТ ПРОЕКТА\n"+passportText()+"\n\n# КАНОН КНИГИ\n"+(state.canon.length?state.canon.map(function(c,i){return (i+1)+". "+c}).join("\n"):"(пока пуст)")+chaptersBlock()+reviewsBlock()+(lib||"")+"\n\nНиже идёт диалог с автором.";
   var turns=[{role:"user",content:head},{role:"assistant",content:"Понял. Работаю по этим правилам, паспорту и канону."}];
   state.msgs.slice(-14).forEach(function(m){
     var r=m.role==="user"?"user":"assistant",last=turns[turns.length-1];
@@ -451,7 +468,7 @@ async function proposeCanon(m,btn){
 
 /* ---------- ui wiring ---------- */
 function switchTab(k){
-  ["P","C","H","L"].forEach(function(x){$("pane"+x).hidden=x!==k;$("tab"+x).setAttribute("aria-selected",x===k)});
+  ["P","C","H","L","R"].forEach(function(x){$("pane"+x).hidden=x!==k;$("tab"+x).setAttribute("aria-selected",x===k)});
 }
 
 /* ---------- chapters ---------- */
@@ -494,7 +511,7 @@ function renderChapters(){
   });
   if(!state.chapters.length){var e=document.createElement("div");e.className="hint";e.textContent="Глав пока нет.";box.appendChild(e)}
   $("chCount").textContent=state.chapters.length?"("+state.chapters.length+")":"";
-  budget();refreshSrc();
+  budget();refreshSrc();refreshRev();
 }
 function budget(){
   var tot=state.chapters.filter(function(c){return c.on}).reduce(function(s,c){return s+c.text.length},0);
@@ -932,7 +949,7 @@ function renderLib(){
   });
   if(!state.books.length){var e=document.createElement("div");e.className="hint";e.textContent="Книг пока нет.";box.appendChild(e)}
   $("libCount").textContent=state.books.length?"("+state.books.length+")":"";
-  refreshSrc();
+  refreshSrc();refreshRev();
 }
 function libFind(){
   var q=$("libQ").value.trim(),box=$("libRes");box.textContent="";
@@ -1249,6 +1266,173 @@ $("canonUndo").onclick=function(){
   state.canon=state.canon.filter(function(x){return la.facts.indexOf(x)<0});
   state.lastAuto=null;save();renderCanon();$("canonUndo").hidden=true;canonMsg("Автоматически добавленные факты удалены из канона.");
 };
+
+/* ---------- full review by chapters ---------- */
+var revBusy=false,revCtrl=null,revConfirm=false;
+function rvMsg(t){$("rvMsg").textContent=t||""}
+function splitChapters(text){
+  var re=/^[ \t]*((?:глава|часть|пролог|эпилог|предисловие|chapter|part|prologue|epilogue)(?![A-Za-zА-Яа-яЁё])[^\n]{0,80}|(?:[IVXLC]{1,7}|\d{1,3})[.)]?)[ \t]*$/gim,marks=[],m;
+  while((m=re.exec(text)))marks.push({title:m[1].trim().replace(/\s+/g," "),pos:m.index});
+  var chs=[];
+  if(marks.length>=2&&marks.length<=200){
+    if(marks[0].pos>1500)chs.push({title:"Начало",from:0,to:marks[0].pos});
+    marks.forEach(function(k,i){chs.push({title:k.title,from:k.pos,to:i+1<marks.length?marks[i+1].pos:text.length})});
+    var merged=[];
+    chs.forEach(function(c){
+      var last=merged[merged.length-1];
+      if(last&&last.small){last.to=c.to;last.title=last.title+" / "+c.title;last.small=(last.to-last.from)<1200}
+      else merged.push({title:c.title,from:c.from,to:c.to,small:(c.to-c.from)<1200});
+    });
+    if(merged.length>1&&merged[merged.length-1].small){var l=merged.pop();merged[merged.length-1].to=l.to;merged[merged.length-1].title+=" / "+l.title}
+    return merged.map(function(c){return{title:c.title,from:c.from,to:c.to}});
+  }
+  var SIZE=30000,pos=0,k=1;
+  while(pos<text.length){
+    var end=Math.min(text.length,pos+SIZE);
+    if(end<text.length){var nl=text.indexOf("\n\n",end);end=nl>=0&&nl-end<4000?nl:end}
+    chs.push({title:"Часть "+k,from:pos,to:end});pos=end;k++;
+  }
+  return chs;
+}
+function secOf(md,name){
+  var parts=String(md).split(/^###\s+/m),re=new RegExp("^"+name,"i");
+  for(var i=0;i<parts.length;i++)if(re.test(parts[i]))return parts[i].replace(/^[^\n]*\n/,"").trim();
+  return "";
+}
+function revSources(){
+  var o=[];
+  state.chapters.forEach(function(c,i){o.push({v:"ch:"+i,t:"Глава: "+c.name})});
+  state.books.forEach(function(b){o.push({v:"bk:"+b.id,t:"Книга: "+b.name})});
+  return o;
+}
+function revSrc(v){
+  if(v&&v.indexOf("ch:")===0){var c=state.chapters[+v.slice(3)];return c?{key:v,name:c.name,holder:c,text:c.text,persist:function(){saveCh()}}:null}
+  if(v&&v.indexOf("bk:")===0){var b=state.books.filter(function(x){return "bk:"+x.id===v})[0];return b?{key:v,name:b.name,holder:b,text:b.chunks.join("\n\n"),persist:function(){bookSave(b)}}:null}
+  return null;
+}
+function refreshRev(){
+  var sel=$("rvSrc");if(!sel)return;
+  var cur=sel.value,list=revSources();sel.textContent="";
+  if(!list.length){var op=document.createElement("option");op.value="";op.textContent="Загрузите книгу или главу";sel.appendChild(op);rvInfo();return}
+  list.forEach(function(s){var op=document.createElement("option");op.value=s.v;op.textContent=s.t;sel.appendChild(op)});
+  if(cur&&list.some(function(s){return s.v===cur}))sel.value=cur;
+  rvInfo();
+}
+function rvInfo(){
+  var s=revSrc($("rvSrc").value),box=$("rvList");box.textContent="";
+  $("rvRun").textContent="Начать полный разбор";revConfirm=false;
+  if(!s){$("rvStat").textContent="";return}
+  var rv=s.holder.review,chs=(rv&&rv.textLen===s.text.length)?rv.chs:splitChapters(s.text);
+  var done=rv&&rv.textLen===s.text.length?rv.items.filter(Boolean).length:0;
+  $("rvStat").textContent="Глав найдено: "+chs.length+". Разобрано: "+done+". Нужно запросов: "+(chs.length-done+(rv&&rv.final&&done===chs.length?0:1))+".";
+  chs.forEach(function(c,i){
+    var d=document.createElement("div");d.className="canon-item";
+    var sp=document.createElement("span");sp.textContent=(rv&&rv.items&&rv.items[i]&&rv.textLen===s.text.length?"✓ ":"· ")+c.title;
+    d.appendChild(sp);box.appendChild(d);
+  });
+  $("rvReport").disabled=!(done||(rv&&rv.final));$("rvReset").disabled=!rv;
+}
+function ctxShort(){
+  return "ПАСПОРТ:\n"+passportText().slice(0,2500)+"\n\nКАНОН:\n"+(state.canon.slice(0,60).join("\n").slice(0,2500)||"(пока пуст)");
+}
+async function runReview(){
+  if(revBusy)return;
+  var s=revSrc($("rvSrc").value);
+  if(!s){rvMsg("Сначала загрузите книгу или главу.");return}
+  if(!sample){rvMsg("Доступ к Claude недоступен.");return}
+  var rv=s.holder.review;
+  if(!rv||rv.textLen!==s.text.length)rv=s.holder.review={chs:splitChapters(s.text),items:[],final:"",textLen:s.text.length};
+  var N=rv.chs.length;
+  revBusy=true;revCtrl=new AbortController();$("rvStop").hidden=false;$("rvRun").disabled=true;
+  var okAll=true;
+  try{
+    for(var i=0;i<N;i++){
+      if(rv.items[i])continue;
+      var c=rv.chs[i],body=s.text.slice(c.from,c.to).trim(),note="";
+      if(body.length>60000){body=pickText(body,3,20000);note=" Глава длинная, дана тремя выдержками (начало, середина, конец): скажи об этом одной строкой."}
+      rvMsg("Глава "+(i+1)+" из "+N+": «"+c.title+"»…");
+      var prompt="Ты редактор. Разбери главу «"+c.title+"» (глава "+(i+1)+" из "+N+") книги «"+s.name+"». Ответ в markdown, по-русски, строго с разделами:\n"+
+        "### Кратко\n(3–4 предложения: что происходит)\n### Герои\n(кто появляется, что делает, в каком состоянии, как говорит; по строке на героя)\n### Время и место\n(одна-две строки)\n### Сцены\n(список: сцена, тип, зачем нужна)\n### Факты для канона\n(маркированный список новых устойчивых фактов, только прямо сказанных в тексте)\n### Правки\n(нумерованный список: где (цитата не длиннее 8 слов); что не так; что предлагаю; важность: высокая, средняя или низкая. Если замечаний нет, напиши: Замечаний нет)\n"+
+        "Правила: только по тексту, паспорту и канону; ничего не выдумывай; цитаты не длиннее 8 слов; автор решает сам."+note+"\n\n"+ctxShort()+"\n\nТЕКСТ ГЛАВЫ:\n"+body;
+      var r=null;
+      for(var attempt=0;attempt<2&&!r;attempt++){
+        try{r=await sample(prompt,{signal:revCtrl.signal,cache:false,modelTier:"default"})}
+        catch(e){
+          if(e&&e.code==="rate_limited"&&attempt===0){rvMsg("Лимит запросов, жду 30 секунд…");await new Promise(function(res){setTimeout(res,30000)});continue}
+          throw e;
+        }
+      }
+      rv.items[i]={md:(r.text||"").trim()};
+      s.persist();rvInfo();
+    }
+    if(!rv.final){
+      rvMsg("Сквозной разбор книги…");
+      var digest=rv.chs.map(function(c,i){var md=rv.items[i].md;return "Глава "+(i+1)+" «"+c.title+"»\nКратко: "+secOf(md,"Кратко").slice(0,700)+"\nГерои: "+secOf(md,"Герои").slice(0,500)+"\nПравки: "+secOf(md,"Правки").slice(0,700)}).join("\n\n").slice(0,110000);
+      var fp="Ты редактор. Ниже краткие разборы всех глав книги «"+s.name+"». Сделай сквозной разбор книги в markdown, по-русски, с разделами:\n## О чём книга и общая арка\n## Арки героев\n## Темп и структура по главам (где провисает, где перегружено; называй главы)\n## Сквозные нестыковки между главами (с указанием глав)\n## Сквозные повторы и штампы\n## Главные правки (до 15, по важности, с указанием главы)\nОпирайся только на материал ниже и на паспорт и канон, ничего не выдумывай. Автор решает сам.\n\n"+ctxShort()+"\n\nРАЗБОРЫ ГЛАВ:\n"+digest;
+      var fr=await sample(fp,{signal:revCtrl.signal,cache:false,modelTier:"default"});
+      rv.final=(fr.text||"").trim();s.persist();
+    }
+    rvMsg("Готово: разобрано глав "+N+". Откройте отчёт.");
+  }catch(e){
+    okAll=false;
+    rvMsg(e&&e.code==="cancelled"?"Остановлено. Готовые главы сохранены, разбор можно продолжить.":errText(e)+" Готовые главы сохранены, разбор можно продолжить.");
+  }
+  revBusy=false;revCtrl=null;$("rvStop").hidden=true;$("rvRun").disabled=false;
+  s.persist();rvInfo();
+  if(okAll)openReport(s);
+}
+function compileReport(s){
+  var rv=s.holder.review;if(!rv)return "";
+  var out="# Разбор «"+s.name+"»\n\n"+(rv.final||"(сквозной разбор ещё не готов)")+"\n\n---\n\n# Разбор по главам\n";
+  rv.chs.forEach(function(c,i){if(rv.items[i])out+="\n## "+(i+1)+". "+c.title+"\n\n"+rv.items[i].md.replace(/^###\s/gm,"#### ")+"\n"});
+  return out;
+}
+function openReport(s){
+  var rv=s.holder.review;if(!rv)return;
+  var v=$("repView");v.textContent="";
+  var bar=document.createElement("div");bar.className="row";bar.style.cssText="position:sticky;top:0;background:var(--panel);padding:6px 0;z-index:1";
+  function btn(t,fn){var b=document.createElement("button");b.type="button";b.className="btn";b.textContent=t;b.onclick=fn;bar.appendChild(b);return b}
+  btn("К диалогу",closeReport);
+  btn("Сохранить в файл (.md)",async function(){
+    if(!downloads){rvMsg("Сохранение файлов недоступно на этой странице.");return}
+    try{await downloads.save({filename:"razbor-"+s.name.replace(/[^\wа-яё-]+/gi,"_").slice(0,40)+".md",data:compileReport(s)})}catch(e){rvMsg("Не удалось сохранить файл.")}
+  });
+  btn("Факты в канон",function(){
+    var facts=[];rv.items.forEach(function(it){if(!it)return;secOf(it.md,"Факты для канона").split("\n").forEach(function(l){var t=l.replace(/^\s*[-*•\d.)]+\s*/,"").trim();if(t&&t.length>3&&facts.indexOf(t)<0&&state.canon.indexOf(t)<0)facts.push(t)})});
+    closeReport();switchTab("C");
+    if(facts.length){canonMsg("Из разбора найдено фактов: "+facts.length+". Выберите, что добавить.");showProposals(facts.slice(0,80))}else canonMsg("В разборе нет новых фактов для канона.");
+  });
+  v.appendChild(bar);
+  var h=document.createElement("div");h.className="msg ai";h.style.maxWidth="820px";
+  var fb=document.createElement("div");fb.className="body";fb.innerHTML=render("# Разбор «"+s.name+"»\n\n"+(rv.final||"(сквозной разбор ещё не готов: продолжите разбор)"));h.appendChild(fb);v.appendChild(h);
+  rv.chs.forEach(function(c,i){
+    if(!rv.items[i])return;
+    var d=document.createElement("details");d.style.cssText="margin-top:8px;max-width:820px";
+    var sm=document.createElement("summary");sm.style.cssText="cursor:pointer;font-weight:500";sm.textContent=(i+1)+". "+c.title;d.appendChild(sm);
+    var bd=document.createElement("div");bd.className="msg ai";var bb=document.createElement("div");bb.className="body";bb.innerHTML=render(rv.items[i].md.replace(/^###\s/gm,"#### "));bd.appendChild(bb);d.appendChild(bd);v.appendChild(d);
+  });
+  $("log").hidden=true;$("compose").hidden=true;v.hidden=false;v.scrollTop=0;
+}
+function closeReport(){$("repView").hidden=true;$("log").hidden=false;$("compose").hidden=false}
+function reviewsBlock(){
+  var out="";
+  function add(name,rv){if(rv&&rv.final)out+="\n## «"+name+"»\n"+rv.final.slice(0,5000)+"\n"}
+  state.chapters.forEach(function(c){if(c.on)add(c.name,c.review)});
+  state.books.forEach(function(b){if(b.on)add(b.name,b.review)});
+  return out?"\n\n# ИТОГ РАЗБОРА ПРОИЗВЕДЕНИЙ (сквозной разбор по главам, сделанный ранее)"+out:"";
+}
+$("tabR").onclick=function(){switchTab("R");refreshRev()};
+$("rvSrc").onchange=rvInfo;
+$("rvRun").onclick=function(){
+  var s=revSrc($("rvSrc").value);if(!s){rvMsg("Сначала загрузите книгу или главу.");return}
+  var rv=s.holder.review,chs=(rv&&rv.textLen===s.text.length)?rv.chs:splitChapters(s.text);
+  var left=chs.length-(rv&&rv.textLen===s.text.length?rv.items.filter(Boolean).length:0)+1;
+  if(!revConfirm){revConfirm=true;$("rvRun").textContent="Подтвердить: ≈"+left+" запросов";return}
+  revConfirm=false;$("rvRun").textContent="Начать полный разбор";runReview();
+};
+$("rvStop").onclick=function(){if(revCtrl)revCtrl.abort()};
+$("rvReport").onclick=function(){var s=revSrc($("rvSrc").value);if(s)openReport(s)};
+$("rvReset").onclick=function(){var s=revSrc($("rvSrc").value);if(!s||revBusy)return;delete s.holder.review;s.persist();rvMsg("Разбор сброшен.");rvInfo()};
 
 /* ---------- init ---------- */
 load();loadCh();writePassport();updateFill();renderCanon();renderChapters();renderLib();booksLoad().then(function(){return restoreBackup()}).catch(function(){});renderLog();

@@ -84,6 +84,7 @@ button{font-family:var(--ui)}
 .auto{border-color:var(--accent)!important;background:var(--accent-soft)!important}
 .pfbox{border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;background:var(--bg)}
 .chk{display:flex;gap:6px;align-items:flex-start;text-transform:none!important;letter-spacing:0!important;font-size:13px!important;color:var(--ink)!important}
+.anbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--accent-soft);border-radius:8px;padding:6px 10px;font-size:13px}
 mark{background:var(--prob-bg);color:inherit;border-radius:2px;padding:0 1px}
 .drop{border:1px dashed var(--line);border-radius:8px;padding:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .drop.over{border-color:var(--accent);background:var(--accent-soft)}
@@ -144,6 +145,7 @@ mark{background:var(--prob-bg);color:inherit;border-radius:2px;padding:0 1px}
         <select id="pfSrc"></select>
         <div class="row"><button class="btn primary" id="pfRun" type="button">Заполнить паспорт</button></div>
         <label class="chk"><input type="checkbox" id="pfOver"> Перезаписать уже заполненные поля</label>
+        <label class="chk"><input type="checkbox" id="anAuto"> Сразу вносить факты в канон и делать разбор с предложениями правок</label>
         <label class="chk"><input type="checkbox" id="pfAuto"> Заполнять сам при загрузке главы или книги, если паспорт пуст</label>
         <div id="pfMsg" class="hint"></div>
       </div>
@@ -191,6 +193,7 @@ mark{background:var(--prob-bg);color:inherit;border-radius:2px;padding:0 1px}
       <div class="row"><input type="text" id="canonNew" placeholder="Например: Асан хромает на левую ногу" style="flex:1;min-width:140px"><button class="btn primary" id="canonAdd" type="button">Добавить</button></div>
       <div id="canonMsg" class="hint"></div>
       <button class="btn" id="canonStop" type="button" hidden>Остановить</button>
+      <button class="btn" id="canonUndo" type="button" hidden>Отменить автодобавление в канон</button>
       <div id="proposals"></div>
       <div class="row"><input type="text" id="canonQ" placeholder="Поиск по канону: слова через пробел" style="flex:1;min-width:120px"><button class="btn" id="canonQClear" type="button" hidden>Сбросить</button></div>
       <div id="canonFound" class="hint"></div>
@@ -207,6 +210,7 @@ mark{background:var(--prob-bg);color:inherit;border-radius:2px;padding:0 1px}
   <main class="panel chat">
     <div class="log" id="log" aria-live="polite"></div>
     <div class="compose">
+      <div id="anBar" class="anbar" hidden><span id="anText"></span><button class="btn" id="anStop" type="button">Остановить</button></div>
       <div class="chips" id="chips"></div>
       <div class="inrow">
         <textarea id="input" placeholder="Например: Реплика: Асан отказывается пропустить караван, но не хочет ссориться."></textarea>
@@ -482,7 +486,8 @@ function renderChapters(){
     var acts=document.createElement("div");acts.className="acts";
     [["Проверить",function(){chapterAsk(c,"Проверь: найди в главе «"+c.name+"» анахронизмы, нестыковки с каноном и паспортом, повторы и штампы. Список по важности.")}],
      ["Куда вставить…",function(){chapterAsk(c,"Куда вставить: ",true)}],
-     ["Факты в канон",function(){chapterCanon(c)}]].forEach(function(a){
+     ["Факты в канон",function(){chapterCanon(c)}],
+     ["Разобрать",function(){analyzeWork(c.name,"chapter",c.text)}]].forEach(function(a){
       var b=document.createElement("button");b.type="button";b.className="btn";b.textContent=a[0];b.onclick=a[1];acts.appendChild(b);
     });
     d.appendChild(nm);d.appendChild(meta);d.appendChild(acts);box.appendChild(d);
@@ -504,7 +509,7 @@ function addChapter(name,text){
   if(ex){ex.text=text}else state.chapters.push({name:name,text:text,on:state.chapters.filter(function(c){return c.on}).length<3});
   if(!saveCh())chMsg("Браузер не смог сохранить главы (мало места). Глава доступна, пока страница открыта.");
   renderChapters();
-  autoPassport(name,"chapter",text);
+  autoPipeline(name,"chapter",text);
 }
 async function readDocx(file){
   if(!window.JSZip)throw new Error("не загрузилась библиотека для .docx");
@@ -842,7 +847,7 @@ async function addBook(name,text){
   if(text.length>LIB_MAX){text=text.slice(0,LIB_MAX);libMsg("Книга «"+name+"» длиннее "+fmtN(LIB_MAX)+" знаков, взята первая часть.")}
   var b={id:"b"+Date.now()+Math.floor(Math.random()*1e4),name:name,on:true,chars:text.length,chunks:chunkText(text),cat:null,style:null};
   state.books.push(b);await bookSave(b);renderLib();
-  autoPassport(name,"book",text);
+  autoPipeline(name,"book",text);
 }
 async function takeBooks(files){
   libMsg("");var notes=[];
@@ -919,6 +924,7 @@ function renderLib(){
     },done>=total);
     btn("Сохранить в файл",function(){saveBooks([b])});
     btn("Факты в канон",function(){canonFromText(b.name,b.chunks.join("\n\n"))});
+    btn("Разобрать",function(){analyzeWork(b.name,"book",b.chunks.join("\n\n"))});
     if(b.style)btn(shown[b.id]?"Скрыть карту":"Показать карту",function(){shown[b.id]=!shown[b.id];renderLib()});
     d.appendChild(nm);d.appendChild(meta);d.appendChild(acts);
     if(b.style&&shown[b.id]){var p=document.createElement("div");p.style.cssText="white-space:pre-wrap;font-size:13px;line-height:1.45;overflow-wrap:anywhere";p.textContent=b.style;d.appendChild(p)}
@@ -1011,15 +1017,15 @@ $("canonExport").onclick=async function(){
 };
 var canonCtrl=null;
 function canonMsg(t){$("canonMsg").textContent=t||""}
-async function canonFromText(name,text){
+async function canonFromText(name,text,auto){
   if(!sample){canonMsg("Доступ к Claude недоступен.");return}
   if(canonCtrl){canonMsg("Дождитесь окончания текущего разбора или нажмите «Остановить».");return}
   text=String(text||"").trim();
   if(!text){canonMsg("В «"+name+"» нет текста.");return}
-  var SEG=40000,MAXSEG=8,nseg=Math.max(1,Math.min(MAXSEG,Math.ceil(text.length/SEG))),segs=[];
+  var SEG=40000,MAXSEG=auto?4:8,nseg=Math.max(1,Math.min(MAXSEG,Math.ceil(text.length/SEG))),segs=[];
   for(var i=0;i<nseg;i++){var st=nseg===1?0:Math.floor(i*Math.max(0,text.length-SEG)/(nseg-1));segs.push(text.slice(st,st+SEG))}
   var found=[],cover=Math.min(100,Math.round(nseg*SEG/text.length*100));
-  canonCtrl=new AbortController();$("canonStop").hidden=false;switchTab("C");
+  canonCtrl=new AbortController();$("canonStop").hidden=false;if(!auto)switchTab("C");
   try{
     for(var k=0;k<segs.length;k++){
       canonMsg("Читаю «"+name+"»: часть "+(k+1)+" из "+segs.length+"…");
@@ -1032,6 +1038,12 @@ async function canonFromText(name,text){
     canonMsg(found.length?"Найдено фактов: "+found.length+(cover<100?" (просмотрено около "+cover+"% текста)":"")+". Выберите, что добавить в канон.":"Новых фактов не найдено.");
   }catch(e){canonMsg(e&&e.code==="cancelled"?"Остановлено. Найденное показано ниже.":errText(e))}
   canonCtrl=null;$("canonStop").hidden=true;
+  if(auto){
+    var added=[];
+    found.slice(0,40).forEach(function(x){if(state.canon.indexOf(x)<0){state.canon.push(x);added.push(x)}});
+    if(added.length){save();renderCanon();state.lastAuto={name:name,facts:added};$("canonUndo").hidden=false;canonMsg("Автоматически добавлено в канон из «"+name+"»: "+added.length+". Проверьте список, лишнее можно отменить.")}
+    return;
+  }
   if(found.length)showProposals(found.slice(0,60));
 }
 function importCanonJson(f){
@@ -1178,6 +1190,65 @@ async function restoreBackup(){
   if(el){el.hidden=false;el.textContent="Автосохранение включено: книги, канон, паспорт и главы копируются в папку "+info.dir+". Если данные браузера сотрутся, они вернутся при следующем запуске."}
   if(n||st)libMsg("Восстановлено из автосохранения"+(n?": книг "+n:"")+(st?", паспорт, канон и главы":"")+".");
 }
+
+/* ---------- auto pipeline: passport, canon, analysis with edit suggestions ---------- */
+try{state.autoAn=localStorage.getItem("soavtor.an")!=="0"}catch(e){state.autoAn=true}
+var autoQ=Promise.resolve(),autoCancel=false;
+function anStatus(t){$("anBar").hidden=!t;$("anText").textContent=t||""}
+function autoPipeline(name,kind,text){
+  if(!sample||(!state.autoAn&&!state.autoFill))return;
+  autoQ=autoQ.then(function(){return runPipeline(name,kind,text)}).catch(function(){});
+}
+async function runPipeline(name,kind,text){
+  autoCancel=false;
+  try{
+    var n=FIELDS.filter(function(f){return (state.passport[f[0]]||"").trim()}).length;
+    if(state.autoFill&&n===0&&!autoCancel){anStatus("Автоанализ «"+name+"», шаг 1 из 3: паспорт…");await passportFromText(name,kind,text,false)}
+    if(state.autoAn&&!autoCancel){anStatus("Автоанализ «"+name+"», шаг 2 из 3: факты в канон…");await canonFromText(name,text,true)}
+    if(state.autoAn&&!autoCancel){anStatus("Автоанализ «"+name+"», шаг 3 из 3: разбор и предложения правок…");await analyzeWork(name,kind,text)}
+  }finally{anStatus("")}
+}
+async function analyzeWork(name,kind,text){
+  if(!sample)return;
+  while(busy)await new Promise(function(r){setTimeout(r,500)});
+  text=String(text||"").trim();if(!text)return;
+  var LIM=80000,cover=Math.min(100,Math.round(LIM/text.length*100));
+  var prompt="Ты редактор-соавтор. Разбери произведение «"+name+"» на составляющие и предложи правки. Автор решает сам, ты ничего не переписываешь целиком.\n"+
+    "Формат ответа (markdown, по-русски):\n"+
+    "## Кратко\n(3–4 предложения: о чём, жанр, общее впечатление)\n"+
+    "## Герои\n(по каждому: роль, мотивация, развитие, речь; отметь непоследовательность)\n"+
+    "## Сюжет и структура\n(завязка, развитие, кульминация, развязка; темп; провисания)\n"+
+    "## Время, место, достоверность\n(анахронизмы и неточности; помечай [ФАКТ], [ВЕРОЯТНО] или [ВЫМЫСЕЛ]; если не уверен, так и скажи)\n"+
+    "## Стиль и язык\n(сильные стороны, повторы, штампы, ритм)\n"+
+    "## Ключевые сцены\n(список: сцена, тип, зачем нужна)\n"+
+    "## Предложения по правкам\n(нумерованный список от важных к менее важным. У каждого: Где (эпизод или цитата не длиннее 8 слов); Что не так; Что предлагаю; Важность: высокая, средняя или низкая)\n"+
+    "Правила: опирайся только на текст, паспорт и канон; ничего не выдумывай; цитаты не длиннее 8 слов; "+(cover<100?"выдержки покрывают около "+cover+"% текста, скажи об этом одной строкой в начале.":"текст дан целиком.")+"\n\n"+
+    "ПАСПОРТ:\n"+passportText()+"\n\nКАНОН:\n"+(state.canon.slice(0,80).join("\n")||"(пока пуст)")+"\n\nТЕКСТ"+(cover<100?" (выдержки)":"")+":\n"+pickText(text,4,LIM/4);
+  state.msgs.push({role:"user",text:"Разбери произведение «"+name+"» на составляющие и предложи правки."});
+  renderLog();
+  var holder=document.createElement("div");holder.className="msg ai";holder.innerHTML='<div class="body"><p style="color:var(--mute)">Разбираю «'+esc(name)+'»…</p></div>';
+  $("log").appendChild(holder);scrollDown();
+  setBusy(true);ctrl=new AbortController();
+  try{
+    var r=await sample(prompt,{signal:ctrl.signal,cache:false,modelTier:"default",onText:function(o){holder.firstChild.innerHTML=render(o.text);scrollDown()}});
+    var t=(r&&r.text||"").trim()||"(пустой ответ)";
+    if(r&&r.truncated)t+="\n\n(Ответ обрезан по длине. Напишите «продолжи».)";
+    state.msgs.push({role:"ai",text:t});
+  }catch(e){
+    var partial=e&&e.text&&e.text.trim();
+    if(e&&e.code==="cancelled"){autoCancel=true;if(partial)state.msgs.push({role:"ai",text:partial+"\n\n(остановлено)"});else state.msgs.pop()}
+    else{if(partial)state.msgs.push({role:"ai",text:partial});state.msgs.push({role:"ai",text:errText(e),err:true})}
+  }
+  setBusy(false);ctrl=null;save();renderLog();
+}
+$("anAuto").checked=!!state.autoAn;
+$("anAuto").onchange=function(){state.autoAn=this.checked;try{localStorage.setItem("soavtor.an",this.checked?"1":"0")}catch(e){}};
+$("anStop").onclick=function(){autoCancel=true;if(canonCtrl)canonCtrl.abort();if(ctrl)ctrl.abort()};
+$("canonUndo").onclick=function(){
+  var la=state.lastAuto;if(!la)return;
+  state.canon=state.canon.filter(function(x){return la.facts.indexOf(x)<0});
+  state.lastAuto=null;save();renderCanon();$("canonUndo").hidden=true;canonMsg("Автоматически добавленные факты удалены из канона.");
+};
 
 /* ---------- init ---------- */
 load();loadCh();writePassport();updateFill();renderCanon();renderChapters();renderLib();booksLoad().then(function(){return restoreBackup()}).catch(function(){});renderLog();

@@ -176,14 +176,16 @@ button{font-family:var(--ui)}
     <div class="pane" id="paneC" hidden>
       <div class="hint">Канон: что в книге установлено и не должно противоречить себе. Модель использует его при каждой проверке.</div>
       <div class="row"><input type="text" id="canonNew" placeholder="Например: Асан хромает на левую ногу" style="flex:1;min-width:140px"><button class="btn primary" id="canonAdd" type="button">Добавить</button></div>
+      <div id="canonMsg" class="hint"></div>
+      <button class="btn" id="canonStop" type="button" hidden>Остановить</button>
       <div id="proposals"></div>
       <div id="canonList" style="display:flex;flex-direction:column;gap:6px"></div>
       <div class="row">
         <button class="btn" id="canonExport" type="button">Сохранить файл</button>
-        <label class="btn" for="canonImport" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink);cursor:pointer">Загрузить файл</label>
-        <input type="file" id="canonImport" accept="application/json,.json" hidden>
+        <label class="btn" for="canonImport" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink);cursor:pointer">Загрузить файл или книгу</label>
+        <input type="file" id="canonImport" accept=".json,application/json,.txt,.md,.docx,.fb2,.epub,.mobi,.azw,.azw3,.pdf,.djvu,.djv,.zip,.rar,.7z,.tar,.tgz" multiple hidden>
       </div>
-      <div class="hint">В файл попадают паспорт, канон и загруженные главы. Загрузка заменяет текущие данные.</div>
+      <div class="hint">В файл попадают паспорт, канон и загруженные главы. Загрузка такого файла (.json) заменяет текущие данные. Если загрузить книгу или главу, программа сама найдёт в ней факты и предложит добавить их в канон.</div>
     </div>
   </aside>
 
@@ -884,6 +886,7 @@ function renderLib(){
       confirmCat[b.id]=false;makeCat(b);
     },done>=total);
     btn("Сохранить в файл",function(){saveBooks([b])});
+    btn("Факты в канон",function(){canonFromText(b.name,b.chunks.join("\n\n"))});
     if(b.style)btn(shown[b.id]?"Скрыть карту":"Показать карту",function(){shown[b.id]=!shown[b.id];renderLib()});
     d.appendChild(nm);d.appendChild(meta);d.appendChild(acts);
     if(b.style&&shown[b.id]){var p=document.createElement("div");p.style.cssText="white-space:pre-wrap;font-size:13px;line-height:1.45;overflow-wrap:anywhere";p.textContent=b.style;d.appendChild(p)}
@@ -973,20 +976,55 @@ $("canonExport").onclick=async function(){
   }catch(e){$("canonExport").textContent="Не удалось сохранить"}
   setTimeout(function(){$("canonExport").textContent="Сохранить файл"},2500);
 };
-$("canonImport").onchange=function(){
-  var f=this.files&&this.files[0];if(!f)return;
-  var r=new FileReader();
-  r.onload=function(){
+var canonCtrl=null;
+function canonMsg(t){$("canonMsg").textContent=t||""}
+async function canonFromText(name,text){
+  if(!sample){canonMsg("Доступ к Claude недоступен.");return}
+  if(canonCtrl){canonMsg("Дождитесь окончания текущего разбора или нажмите «Остановить».");return}
+  text=String(text||"").trim();
+  if(!text){canonMsg("В «"+name+"» нет текста.");return}
+  var SEG=40000,MAXSEG=8,nseg=Math.max(1,Math.min(MAXSEG,Math.ceil(text.length/SEG))),segs=[];
+  for(var i=0;i<nseg;i++){var st=nseg===1?0:Math.floor(i*Math.max(0,text.length-SEG)/(nseg-1));segs.push(text.slice(st,st+SEG))}
+  var found=[],cover=Math.min(100,Math.round(nseg*SEG/text.length*100));
+  canonCtrl=new AbortController();$("canonStop").hidden=false;switchTab("C");
+  try{
+    for(var k=0;k<segs.length;k++){
+      canonMsg("Читаю «"+name+"»: часть "+(k+1)+" из "+segs.length+"…");
+      var prompt="Из фрагмента книги ниже выпиши устойчивые факты для канона (герои, их свойства и речь, места, даты внутри сюжета, правила мира). Не повторяй то, что уже есть в каноне. Только то, что прямо сказано в тексте. Верни JSON-массив коротких строк (до 15), по-русски. Если нечего добавить, верни [].\n\nУЖЕ В КАНОНЕ:\n"+(state.canon.concat(found).slice(0,80).join("\n")||"(пусто)")+"\n\nФРАГМЕНТ КНИГИ «"+name+"» ("+(k+1)+" из "+segs.length+"):\n"+segs[k];
+      var arr;
+      try{arr=await sample.json(prompt,{cache:false,modelTier:"default",signal:canonCtrl.signal})}
+      catch(e){if(e&&(e.code==="cancelled"||e.code==="rate_limited"||e.code==="not_granted"))throw e;arr=[]}
+      (Array.isArray(arr)?arr:[]).forEach(function(x){x=typeof x==="string"?x.trim():"";if(x&&found.indexOf(x)<0&&state.canon.indexOf(x)<0)found.push(x)});
+    }
+    canonMsg(found.length?"Найдено фактов: "+found.length+(cover<100?" (просмотрено около "+cover+"% текста)":"")+". Выберите, что добавить в канон.":"Новых фактов не найдено.");
+  }catch(e){canonMsg(e&&e.code==="cancelled"?"Остановлено. Найденное показано ниже.":errText(e))}
+  canonCtrl=null;$("canonStop").hidden=true;
+  if(found.length)showProposals(found.slice(0,60));
+}
+function importCanonJson(f){
+  return readText(f).then(function(raw){
+    var j;try{j=JSON.parse(raw)}catch(e){throw new Error("файл повреждён")}
+    if(j&&j.format==="soavtor-books-1"){return importBooks(f).then(function(){canonMsg("Это файл книг: они загружены на вкладку «Книги». Чтобы получить из них факты для канона, нажмите у книги «Факты в канон».")})}
+    if(!j||typeof j!=="object"||(!j.canon&&!j.passport))throw new Error("это не файл канона этой программы");
+    state.passport=j.passport&&typeof j.passport==="object"?j.passport:{};
+    state.canon=Array.isArray(j.canon)?j.canon.filter(function(x){return typeof x==="string"}):[];
+    if(Array.isArray(j.chapters)){state.chapters=j.chapters.filter(function(c){return c&&typeof c.name==="string"&&typeof c.text==="string"}).map(function(c){return{name:c.name,text:c.text,on:!!c.on}});saveCh();renderChapters()}
+    writePassport();renderCanon();updateFill();save();canonMsg("Канон и паспорт загружены.");
+  });
+}
+$("canonStop").onclick=function(){if(canonCtrl)canonCtrl.abort()};
+$("canonImport").onchange=async function(){
+  var fs=Array.prototype.slice.call(this.files||[]);this.value="";canonMsg("");
+  for(var i=0;i<fs.length;i++){
+    var f=fs[i];
     try{
-      var j=JSON.parse(r.result);
-      if(!j||typeof j!=="object")throw 0;
-      state.passport=j.passport&&typeof j.passport==="object"?j.passport:{};
-      state.canon=Array.isArray(j.canon)?j.canon.filter(function(x){return typeof x==="string"}):[];
-      if(Array.isArray(j.chapters)){state.chapters=j.chapters.filter(function(c){return c&&typeof c.name==="string"&&typeof c.text==="string"}).map(function(c){return{name:c.name,text:c.text,on:!!c.on}});saveCh();renderChapters()}
-      writePassport();renderCanon();updateFill();save();
-    }catch(e){$("proposals").innerHTML='<div class="hint">Файл не похож на сохранённый канон.</div>'}
-  };
-  r.readAsText(f);this.value="";
+      if(/\.json$/i.test(f.name)){await importCanonJson(f);continue}
+      canonMsg("Читаю «"+f.name+"»…");
+      var parts=await extract(f,0);
+      if(!parts){canonMsg("Формат «"+f.name+"» не поддерживается. Подходят .json (канон), а также книги и главы: .txt, .md, .docx, .fb2, .epub, .mobi, .pdf, .zip.");continue}
+      for(var j=0;j<parts.length;j++)await canonFromText(parts[j].name,parts[j].text);
+    }catch(e){canonMsg("Не удалось прочитать «"+f.name+"»: "+(e&&e.message||"ошибка"))}
+  }
 };
 
 /* ---------- init ---------- */

@@ -29,8 +29,14 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(("event: %s\ndata: %s\n\n" % (name, json.dumps(d, ensure_ascii=False))).encode("utf-8")); self.wfile.flush()
         ev("message_start", {"type": "message_start", "message": {"model": req["model"], "usage": {"input_tokens": 1}}})
         ev("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
-        for i in range(0, len(CANNED), 40):
-            ev("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": CANNED[i:i + 40]}})
+        last = req["messages"][-1]["content"]
+        canned = CANNED
+        if "JSON-массив" in last:
+            import re
+            m = re.search(r"\((\d+) из (\d+)\):", last)
+            canned = json.dumps(["Асан хромает на левую ногу", "Марфа родом из Верного", "Часть %s: перевал закрывается в ноябре" % (m.group(1) if m else "1")], ensure_ascii=False)
+        for i in range(0, len(canned), 40):
+            ev("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": canned[i:i + 40]}})
         ev("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 50}})
         ev("message_stop", {"type": "message_stop"})
 

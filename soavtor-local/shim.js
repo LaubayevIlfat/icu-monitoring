@@ -73,7 +73,22 @@
     }
   };
 
+  // Автосохранение в папку data рядом с программой (с задержкой, чтобы не писать файл на каждое нажатие клавиши)
+  var bTimers = {}, sTimer = null;
+  function post(path, body) { return fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: body }).catch(function () {}); }
   window.SOAVTOR_LOCAL = {
+    backupBook: function (b) {
+      clearTimeout(bTimers[b.id]);
+      bTimers[b.id] = setTimeout(function () { post("/api/backup/book", JSON.stringify(b)); }, 2500);
+    },
+    backupDelete: function (id) { clearTimeout(bTimers[id]); post("/api/backup/delete", JSON.stringify({ id: id })); },
+    backupState: function (get) {
+      clearTimeout(sTimer);
+      sTimer = setTimeout(function () { post("/api/backup/state", JSON.stringify(get())); }, 3000);
+    },
+    backupList: async function () { try { return await (await fetch("/api/backup")).json(); } catch (e) { return null; } },
+    backupGet: async function (id) { try { return await (await fetch("/api/backup/book?id=" + encodeURIComponent(id))).json(); } catch (e) { return null; } },
+    backupLoadState: async function () { try { var r = await fetch("/api/backup/state"); return r.ok ? await r.json() : null; } catch (e) { return null; } },
     djvu: async function (file, onProgress) {
       var start;
       try { start = await (await fetch("/api/djvu", { method: "POST", body: file })).json(); }

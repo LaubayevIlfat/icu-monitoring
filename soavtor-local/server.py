@@ -37,6 +37,20 @@ MODELS = {
 PAGE = os.path.join(HERE, "page.html")
 LOCK = threading.Lock()
 JOBS = {}
+DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(HERE, "data")
+SAFE_ID = __import__("re").compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def book_path(bid):
+    return os.path.join(DATA_DIR, "books", bid + ".json") if SAFE_ID.match(bid or "") else None
+
+
+def atomic_write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
 STATS = {"requests": 0, "in_bytes": 0, "out_chars": 0}
 OK_EXT = (".txt", ".md", ".docx", ".fb2", ".epub", ".pdf", ".zip", ".djvu", ".djv", ".mobi", ".azw", ".azw3", ".prc")
 MAX_OCR_SEC = int(os.environ.get("MAX_OCR_SEC", "3600"))
@@ -310,6 +324,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, page_html())
             except Exception as e:
                 self._send(500, "Не удалось открыть страницу: %s" % e, "text/plain; charset=utf-8")
+        elif path == "/api/backup":
+            books = []
+            bdir = os.path.join(DATA_DIR, "books")
+            if os.path.isdir(bdir):
+                for fn in sorted(os.listdir(bdir)):
+                    if fn.endswith(".json"):
+                        books.append({"id": fn[:-5], "size": os.path.getsize(os.path.join(bdir, fn))})
+            self._send(200, json.dumps({"dir": DATA_DIR, "books": books, "state": os.path.exists(os.path.join(DATA_DIR, "state.json"))}, ensure_ascii=False), "application/json; charset=utf-8")
+        elif path == "/api/backup/book":
+            from urllib.parse import parse_qs, urlparse
+            bp = book_path(parse_qs(urlparse(self.path).query).get("id", [""])[0])
+            if not bp or not os.path.exists(bp):
+                return self._send(404, "{}", "application/json")
+            self._send(200, open(bp, "rb").read(), "application/json; charset=utf-8")
+        elif path == "/api/backup/state":
+            sp = os.path.join(DATA_DIR, "state.json")
+            if not os.path.exists(sp):
+                return self._send(404, "{}", "application/json")
+            self._send(200, open(sp, "rb").read(), "application/json; charset=utf-8")
         elif path == "/api/djvu":
             from urllib.parse import parse_qs, urlparse
             jid = parse_qs(urlparse(self.path).query).get("job", [""])[0]
@@ -337,6 +370,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.key_req()
         if self.path == "/api/djvu":
             return self.djvu_req()
+        if self.path.startswith("/api/backup/"):
+            return self.backup_req()
         if self.path != "/api/sample":
             return self._send(404, "not found", "text/plain; charset=utf-8")
         self.sample_req()
@@ -376,6 +411,32 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             result["message"] += " Не удалось записать .env (%s): ключ действует до закрытия программы." % e
         self._send(200, json.dumps(result, ensure_ascii=False), "application/json; charset=utf-8")
+
+    def backup_req(self):
+        """Автосохранение: книги и состояние пишутся в папку data рядом с программой. Тексты в журнал не попадают."""
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n)
+        try:
+            what = self.path.split("?")[0].rsplit("/", 1)[-1]
+            if what == "state":
+                json.loads(raw.decode("utf-8"))
+                atomic_write(os.path.join(DATA_DIR, "state.json"), raw)
+            elif what == "book":
+                b = json.loads(raw.decode("utf-8"))
+                bp = book_path(str(b.get("id", "")))
+                if not bp or not isinstance(b.get("chunks"), list):
+                    return self._send(400, '{"ok":false}', "application/json")
+                atomic_write(bp, raw)
+            elif what == "delete":
+                bp = book_path(str(json.loads(raw.decode("utf-8")).get("id", "")))
+                if bp and os.path.exists(bp):
+                    os.remove(bp)
+            else:
+                return self._send(404, '{"ok":false}', "application/json")
+            self._send(200, '{"ok":true}', "application/json")
+        except Exception as e:
+            sys.stderr.write("автосохранение не удалось: %s\n" % e)
+            self._send(500, json.dumps({"ok": False, "message": str(e)}), "application/json")
 
     def djvu_req(self):
         """Чтение DjVu идёт в фоне: страница опрашивает ход работы, поэтому долгое распознавание не обрывается по тайм-ауту."""
@@ -487,6 +548,7 @@ def main():
     sys.stderr.write("Распаковка .rar/.7z: %s\n" % (UNPACKER[1] if UNPACKER[1] else "НЕ НАЙДЕНА (установите 7-Zip с 7-zip.org)"))
     sys.stderr.write("DjVu (текстовый слой): %s; распознавание сканов: %s\n" % (DJVUTXT or "НЕ НАЙДЕНО (DjVuLibre)", "есть" if (TESSERACT and DDJVU and DJVUSED) else "нет (нужны DjVuLibre и Tesseract)"))
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    sys.stderr.write("Автосохранение книг и канона: папка %s\n" % DATA_DIR)
     sys.stderr.write("Страница: http://127.0.0.1:%d  (остановка: Ctrl+C)\nМодели: %s\n" % (PORT, MODELS))
     try:
         srv.serve_forever()

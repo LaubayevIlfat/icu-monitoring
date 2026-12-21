@@ -174,6 +174,7 @@ mark{background:var(--prob-bg);color:inherit;border-radius:2px;padding:0 1px}
         <span class="hint">или перетащите сюда</span>
       </div>
       <div id="libMsg" class="hint"></div>
+      <div id="autoNote" class="hint" hidden></div>
       <button class="btn" id="libStop" type="button" hidden>Остановить</button>
       <div class="row"><button class="btn" id="libSaveAll" type="button">Сохранить все книги в файл</button></div>
       <div id="libList" style="display:flex;flex-direction:column;gap:8px"></div>
@@ -264,9 +265,10 @@ var SYSTEM=[
 
 /* ---------- storage ---------- */
 function load(){try{var s=JSON.parse(localStorage.getItem("soavtor.v1")||"null");if(s){state.passport=s.passport||{};state.canon=Array.isArray(s.canon)?s.canon:[];state.msgs=Array.isArray(s.msgs)?s.msgs.filter(function(m){return m&&m.text&&!m.err}):[]}}catch(e){}}
-function save(){try{localStorage.setItem("soavtor.v1",JSON.stringify({passport:state.passport,canon:state.canon,msgs:state.msgs.slice(-60)}))}catch(e){}}
+function backupState(){if(window.SOAVTOR_LOCAL&&window.SOAVTOR_LOCAL.backupState)window.SOAVTOR_LOCAL.backupState(function(){return {format:"soavtor-2",passport:state.passport,canon:state.canon,chapters:state.chapters}})}
+function save(){try{localStorage.setItem("soavtor.v1",JSON.stringify({passport:state.passport,canon:state.canon,msgs:state.msgs.slice(-60)}))}catch(e){}backupState()}
 function loadCh(){try{var a=JSON.parse(localStorage.getItem("soavtor.ch1")||"[]");if(Array.isArray(a))state.chapters=a.filter(function(c){return c&&typeof c.text==="string"})}catch(e){}}
-function saveCh(){try{localStorage.setItem("soavtor.ch1",JSON.stringify(state.chapters));return true}catch(e){return false}}
+function saveCh(){backupState();try{localStorage.setItem("soavtor.ch1",JSON.stringify(state.chapters));return true}catch(e){return false}}
 
 /* ---------- text helpers ---------- */
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
@@ -563,8 +565,8 @@ var pins=[], libCtrl=null, libBusy=false, tkCache={}, confirmCat={}, shown={};
 
 function idbOpen(){return new Promise(function(res,rej){try{var r=indexedDB.open("soavtor-lib",1);r.onupgradeneeded=function(){r.result.createObjectStore("books",{keyPath:"id"})};r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)}}catch(e){rej(e)}})}
 function idbTx(mode,fn){return idbOpen().then(function(db){return new Promise(function(res,rej){var t=db.transaction("books",mode),q=fn(t.objectStore("books"));t.oncomplete=function(){res(q&&q.result)};t.onerror=function(){rej(t.error)};t.onabort=function(){rej(t.error)}})})}
-function bookSave(b){return idbTx("readwrite",function(s){return s.put(b)}).catch(function(){libMsg("Браузер не сохранил книгу: она доступна, пока страница открыта.")})}
-function bookDel(id){return idbTx("readwrite",function(s){return s.delete(id)}).catch(function(){})}
+function bookSave(b){if(window.SOAVTOR_LOCAL&&window.SOAVTOR_LOCAL.backupBook)window.SOAVTOR_LOCAL.backupBook(b);return idbTx("readwrite",function(s){return s.put(b)}).catch(function(){libMsg("Браузер не сохранил книгу: она доступна, пока страница открыта.")})}
+function bookDel(id){if(window.SOAVTOR_LOCAL&&window.SOAVTOR_LOCAL.backupDelete)window.SOAVTOR_LOCAL.backupDelete(id);return idbTx("readwrite",function(s){return s.delete(id)}).catch(function(){})}
 function booksLoad(){return idbTx("readonly",function(s){return s.getAll()}).then(function(a){if(a&&a.length){state.books=a;renderLib()}}).catch(function(){})}
 function libMsg(t){$("libMsg").textContent=t||""}
 function setLibBusy(b){libBusy=b;$("libStop").hidden=!b;renderLib()}
@@ -1148,8 +1150,37 @@ $("pfRun").onclick=function(){
 $("pfAuto").checked=!!state.autoFill;
 $("pfAuto").onchange=function(){state.autoFill=this.checked;try{localStorage.setItem("soavtor.auto",this.checked?"1":"0")}catch(e){}};
 
+/* ---------- restore from autosave folder (local version) ---------- */
+async function restoreBackup(){
+  var L=window.SOAVTOR_LOCAL;if(!L||!L.backupList)return;
+  var info=await L.backupList();if(!info)return;
+  var have={};info.books.forEach(function(m){have[m.id]=1});
+  var n=0,st=false;
+  for(var i=0;i<info.books.length;i++){
+    var id=info.books[i].id;
+    if(state.books.some(function(x){return x.id===id}))continue;
+    var b=await L.backupGet(id);
+    if(b&&b.id&&Array.isArray(b.chunks)){state.books.push(b);await bookSave(b);n++}
+  }
+  state.books.forEach(function(b){if(!have[b.id])L.backupBook(b)});
+  var empty=!Object.keys(state.passport).some(function(k){return (state.passport[k]||"").trim()})&&!state.canon.length&&!state.chapters.length;
+  if(empty&&info.state){
+    var j=await L.backupLoadState();
+    if(j&&typeof j==="object"){
+      state.passport=j.passport&&typeof j.passport==="object"?j.passport:{};
+      state.canon=Array.isArray(j.canon)?j.canon.filter(function(x){return typeof x==="string"}):[];
+      state.chapters=Array.isArray(j.chapters)?j.chapters.filter(function(c){return c&&typeof c.name==="string"&&typeof c.text==="string"}):[];
+      writePassport();renderCanon();updateFill();renderChapters();save();saveCh();st=true;
+    }
+  }
+  if(n)renderLib();
+  var el=$("autoNote");
+  if(el){el.hidden=false;el.textContent="Автосохранение включено: книги, канон, паспорт и главы копируются в папку "+info.dir+". Если данные браузера сотрутся, они вернутся при следующем запуске."}
+  if(n||st)libMsg("Восстановлено из автосохранения"+(n?": книг "+n:"")+(st?", паспорт, канон и главы":"")+".");
+}
+
 /* ---------- init ---------- */
-load();loadCh();writePassport();updateFill();renderCanon();renderChapters();renderLib();booksLoad();renderLog();
+load();loadCh();writePassport();updateFill();renderCanon();renderChapters();renderLib();booksLoad().then(function(){return restoreBackup()}).catch(function(){});renderLog();
 if(window.matchMedia&&matchMedia("(max-width:860px)").matches)$("rail").classList.add("closed");
 (async function(){
   try{

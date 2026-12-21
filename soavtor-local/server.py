@@ -37,7 +37,7 @@ MODELS = {
 PAGE = os.path.join(HERE, "page.html")
 LOCK = threading.Lock()
 STATS = {"requests": 0, "in_bytes": 0, "out_chars": 0}
-OK_EXT = (".txt", ".md", ".docx", ".fb2", ".epub", ".pdf", ".zip", ".djvu", ".djv")
+OK_EXT = (".txt", ".md", ".docx", ".fb2", ".epub", ".pdf", ".zip", ".djvu", ".djv", ".mobi", ".azw", ".azw3", ".prc")
 MAX_OCR_SEC = int(os.environ.get("MAX_OCR_SEC", "3600"))
 
 

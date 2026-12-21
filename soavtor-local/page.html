@@ -142,10 +142,10 @@ button{font-family:var(--ui)}
     </div>
 
     <div class="pane" id="paneH" hidden>
-      <div class="hint">Загрузите главы рукописи: .txt, .md, .docx, .fb2, .epub, .pdf или .zip с такими файлами. Отмеченные главы передаются соавтору вместе с каждым запросом, так он видит ваш текст.</div>
+      <div class="hint">Загрузите главы рукописи: .txt, .md, .docx, .fb2, .epub, .mobi, .pdf или .zip с такими файлами. Отмеченные главы передаются соавтору вместе с каждым запросом, так он видит ваш текст.</div>
       <div class="drop" id="drop">
         <label class="btn primary" for="chFile" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--accent-ink);cursor:pointer">Выбрать файлы</label>
-        <input type="file" id="chFile" accept=".txt,.md,.docx,.fb2,.epub,.pdf,.djvu,.djv,.zip,.rar,.7z,.tar,.tgz,text/plain,text/markdown" multiple hidden>
+        <input type="file" id="chFile" accept=".txt,.md,.docx,.fb2,.epub,.pdf,.mobi,.azw,.azw3,.djvu,.djv,.zip,.rar,.7z,.tar,.tgz,text/plain,text/markdown" multiple hidden>
         <span class="hint">или перетащите сюда</span>
       </div>
       <div class="row"><input type="text" id="chName" placeholder="Название вставленной главы" style="flex:1;min-width:120px"><button class="btn" id="chPaste" type="button">Из поля запроса</button></div>
@@ -155,10 +155,10 @@ button{font-family:var(--ui)}
     </div>
 
     <div class="pane" id="paneL" hidden>
-      <div class="hint">Загрузите книги, у которых хотите перенять приёмы: .txt, .md, .docx, .fb2, .epub, .pdf (в локальной версии ещё .djvu), а также архивы .zip с такими файлами и файл, ранее сохранённый этой программой (.json). Программа разобьёт книгу на фрагменты и по желанию составит карту стиля и каталог сцен. Под каждый запрос она подберёт несколько подходящих фрагментов. Книги хранятся в вашем браузере. К Claude уходят только карта стиля и до 4 коротких фрагментов.</div>
+      <div class="hint">Загрузите книги, у которых хотите перенять приёмы: .txt, .md, .docx, .fb2, .epub, .mobi, .azw3, .pdf (в локальной версии ещё .djvu), а также архивы .zip с такими файлами и файл, ранее сохранённый этой программой (.json). Программа разобьёт книгу на фрагменты и по желанию составит карту стиля и каталог сцен. Под каждый запрос она подберёт несколько подходящих фрагментов. Книги хранятся в вашем браузере. К Claude уходят только карта стиля и до 4 коротких фрагментов.</div>
       <div class="drop" id="ldrop">
         <label class="btn primary" for="libFile" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--accent-ink);cursor:pointer">Выбрать книги</label>
-        <input type="file" id="libFile" accept=".txt,.md,.docx,.fb2,.epub,.pdf,.djvu,.djv,.zip,.rar,.7z,.tar,.tgz,.json,application/json,text/plain" multiple hidden>
+        <input type="file" id="libFile" accept=".txt,.md,.docx,.fb2,.epub,.pdf,.mobi,.azw,.azw3,.djvu,.djv,.zip,.rar,.7z,.tar,.tgz,.json,application/json,text/plain" multiple hidden>
         <span class="hint">или перетащите сюда</span>
       </div>
       <div id="libMsg" class="hint"></div>
@@ -653,7 +653,7 @@ async function readPdf(f){
   if(text.replace(/\s/g,"").length<200)throw new Error("в PDF нет текстового слоя (похоже на скан). Сначала распознайте текст программой OCR или сохраните книгу в другом формате");
   return text;
 }
-var EXT_OK=/\.(txt|md|docx|fb2|epub|pdf|djvu?)$/i;
+var EXT_OK=/\.(txt|md|docx|fb2|epub|pdf|mobi|azw3?|prc|djvu?)$/i;
 async function extractZip(f,depth){
   if(!window.JSZip)throw new Error("не загрузилась библиотека для архивов");
   if(depth>0)throw new Error("вложенные архивы не открываются");
@@ -703,6 +703,7 @@ async function extract(f,depth){
   if(/\.fb2$/i.test(nm))return [{name:base,text:await readFb2(f)}];
   if(/\.epub$/i.test(nm))return [{name:base,text:await readEpub(f)}];
   if(/\.pdf$/i.test(nm))return [{name:base,text:await readPdf(f)}];
+  if(/\.(mobi|azw3?|prc)$/i.test(nm))return [{name:base,text:await readMobi(f)}];
   if(/\.zip$/i.test(nm))return extractZip(f,depth||0);
   if(/\.djvu?$/i.test(nm)){
     if(!window.SOAVTOR_LOCAL)throw new Error("формат DjVu читается только в локальной версии программы");
@@ -719,6 +720,65 @@ async function extract(f,depth){
   return null;
 }
 
+async function readMobi(f){
+  var buf=await f.arrayBuffer(),dv=new DataView(buf),u8=new Uint8Array(buf);
+  if(buf.byteLength<100)throw new Error("файл слишком мал для книги");
+  var nrec=dv.getUint16(76),offs=[];
+  for(var i=0;i<nrec;i++)offs.push(dv.getUint32(78+i*8));
+  offs.push(buf.byteLength);
+  var r0=offs[0];
+  var comp=dv.getUint16(r0),recCount=dv.getUint16(r0+8),enc=dv.getUint16(r0+12);
+  var mobiId=String.fromCharCode(u8[r0+16],u8[r0+17],u8[r0+18],u8[r0+19]);
+  if(mobiId!=="MOBI")throw new Error("это не книга MOBI/AZW");
+  if(enc!==0)throw new Error("книга защищена DRM, прочитать её нельзя");
+  if(comp===17480)throw new Error("сжатие HUFF/CDIC не поддерживается; сохраните книгу как EPUB (например, программой Calibre)");
+  if(comp!==1&&comp!==2)throw new Error("неизвестный способ сжатия книги");
+  var hlen=dv.getUint32(r0+20),codepage=dv.getUint32(r0+28),flags=0;
+  if(hlen>=228&&offs[1]-r0>=244)flags=dv.getUint16(r0+242);
+  function trailEntry(a,end){var bit=0,res=0;for(var k=end-1;k>=a;k--){var b=u8[k];res|=(b&127)<<bit;bit+=7;if((b&128)||bit>=28)break}return res}
+  var chunks=[],total=0;
+  for(var n=1;n<=recCount&&n<nrec;n++){
+    var a=offs[n],e=offs[n+1];
+    if(e<=a)continue;
+    var trail=0,fl=flags>>1,end=e;
+    while(fl){if(fl&1){trail+=trailEntry(a,e-trail);}fl>>=1}
+    if(flags&1)trail+=(u8[e-trail-1]&3)+1;
+    end=e-trail;if(end<a)end=a;
+    var out;
+    if(comp===1)out=u8.subarray(a,end);
+    else{
+      var o=[],j=a;
+      while(j<end){
+        var c=u8[j++];
+        if(c===0||(c>=9&&c<=127))o.push(c);
+        else if(c>=1&&c<=8){for(var q=0;q<c&&j<end;q++)o.push(u8[j++])}
+        else if(c>=192){o.push(32,c^128)}
+        else{
+          var c2=u8[j++],v=((c<<8)|c2)&16383,len=(v&7)+3,dist=v>>3;
+          if(dist===0||dist>o.length)break;
+          for(var q2=0;q2<len;q2++)o.push(o[o.length-dist]);
+        }
+      }
+      out=Uint8Array.from(o);
+    }
+    chunks.push(out);total+=out.length;
+  }
+  var all=new Uint8Array(total),p=0;chunks.forEach(function(c){all.set(c,p);p+=c.length});
+  var html=new TextDecoder(codepage===65001?"utf-8":"windows-1252").decode(all);
+  var d=new DOMParser().parseFromString(html,"text/html");
+  Array.prototype.forEach.call(d.querySelectorAll("style,script,head"),function(x){x.remove()});
+  var els=d.body?d.body.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li,blockquote"):[],out2=[];
+  Array.prototype.forEach.call(els,function(el){
+    if(el.querySelector&&el.querySelector("p,li,blockquote"))return;
+    var t=(el.textContent||"").replace(/\s+/g," ").trim();if(t)out2.push(t)});
+  if(!out2.length&&d.body){
+    var tx=(d.body.innerText||d.body.textContent||"").split(/\n\s*\n|<br\s*\/?>/);
+    tx.forEach(function(t){t=t.replace(/\s+/g," ").trim();if(t)out2.push(t)});
+  }
+  var text=out2.join("\n\n");
+  if(text.length<50)throw new Error("в книге не найдено текста (возможно, формат KF8 без текстового блока); сохраните её как EPUB");
+  return text;
+}
 async function readText(f){
   var buf=await f.arrayBuffer();
   try{return new TextDecoder("utf-8",{fatal:true}).decode(buf)}

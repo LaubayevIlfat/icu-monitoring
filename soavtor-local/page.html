@@ -1,0 +1,937 @@
+<title>ИИ-соавтор для писателя</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Диалоговый помощник для писателя: паспорт проекта, канон книги, реплики героев, абзацы в голосе автора, справки по эпохе, проверка анахронизмов и нестыковок. Ответы помечены как факт, вероятно или вымысел. Похож на редактора-соавтора для прозы и литературного чата.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+/* Layout: a working desk. Left rail holds the book (passport, canon); right is the conversation with the co-author. */
+:root{
+  --bg:#f2f4f5; --panel:#ffffff; --ink:#1c2630; --mute:#5d6b78; --line:#d9e0e5;
+  --accent:#1d6a73; --accent-ink:#ffffff; --accent-soft:#dff0f1;
+  --user:#e8eef3; --fact:#1f7a45; --fact-bg:#dff3e7; --prob:#8a5a00; --prob-bg:#fbefcf;
+  --fic:#6a3fa0; --fic-bg:#ece3f7; --err:#a8321f; --err-bg:#fbe4df;
+  --ui:'Golos Text',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --prose:'Literata',Georgia,'Times New Roman',serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12181e; --panel:#1a232b; --ink:#e4eaef; --mute:#93a2af; --line:#2c3944;
+  --accent:#58b4bd; --accent-ink:#0b1417; --accent-soft:#1d3a3f;
+  --user:#223341; --fact:#74d39b; --fact-bg:#173626; --prob:#f0c35e; --prob-bg:#3b2f10;
+  --fic:#c3a2ee; --fic-bg:#2e2342; --err:#f08a78; --err-bg:#3d211b; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12181e; --panel:#1a232b; --ink:#e4eaef; --mute:#93a2af; --line:#2c3944;
+  --accent:#58b4bd; --accent-ink:#0b1417; --accent-soft:#1d3a3f;
+  --user:#223341; --fact:#74d39b; --fact-bg:#173626; --prob:#f0c35e; --prob-bg:#3b2f10;
+  --fic:#c3a2ee; --fic-bg:#2e2342; --err:#f08a78; --err-bg:#3d211b; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--ui);padding-block:12px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.app{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:16px;align-items:start}
+header.top{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;justify-content:space-between}
+h1{font:600 22px/1.2 var(--prose);margin:0}
+.sub{color:var(--mute);font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0}
+.rail{position:sticky;top:8px;max-height:calc(100vh - 24px);overflow:auto;display:flex;flex-direction:column}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;background:none;border:0;padding:10px;color:var(--mute);font:500 14px var(--ui);cursor:pointer;border-bottom:2px solid transparent}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.pane{padding:12px;display:flex;flex-direction:column;gap:10px}
+label{font-size:12px;color:var(--mute);letter-spacing:.03em;text-transform:uppercase;display:block;margin-bottom:3px}
+input[type=text],textarea,select{width:100%;font:14px/1.4 var(--ui);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+textarea{resize:vertical;min-height:54px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button{font-family:var(--ui)}
+.btn{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 11px;font-size:13px;cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:500}
+.btn:disabled{opacity:.5;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.fill{margin:0;font-size:12px;color:var(--mute)}
+.bar{height:5px;background:var(--line);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);transition:width .2s}
+.canon-item{display:flex;gap:6px;align-items:flex-start;padding:6px 8px;background:var(--bg);border-radius:6px;font-size:14px}
+.canon-item span{flex:1;min-width:0;overflow-wrap:anywhere}
+.canon-item button{background:none;border:0;color:var(--mute);cursor:pointer;font-size:16px;line-height:1}
+.canon-item button:hover{color:var(--err)}
+.prop{background:var(--accent-soft);border-radius:6px;padding:6px 8px;font-size:14px;display:flex;gap:6px;align-items:flex-start}
+.prop span{flex:1;overflow-wrap:anywhere}
+/* chat */
+.chat{display:flex;flex-direction:column;min-height:calc(100vh - 90px)}
+.log{flex:1;padding:14px;display:flex;flex-direction:column;gap:12px;overflow:auto;min-height:260px}
+.msg{max-width:min(100%,760px);min-width:0}
+.msg.user{align-self:flex-end;background:var(--user);border-radius:10px 10px 2px 10px;padding:8px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.ai{align-self:flex-start;width:100%}
+.msg.ai .body{font:16px/1.65 var(--prose);overflow-wrap:anywhere}
+.msg.ai .body p{margin:0 0 .7em}
+.msg.ai .body ul,.msg.ai .body ol{margin:0 0 .7em;padding-left:1.3em}
+.msg.ai .body h4{font:600 15px var(--ui);margin:.8em 0 .3em}
+.msg .tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.msg .tools button{background:none;border:0;color:var(--mute);font-size:12px;cursor:pointer;padding:2px 4px;text-decoration:underline}
+.msg.err .body{color:var(--err);background:var(--err-bg);padding:8px 10px;border-radius:6px;font:14px var(--ui)}
+.tag{font:600 11px var(--ui);padding:1px 6px;border-radius:4px;letter-spacing:.03em;white-space:nowrap}
+.tag.f{color:var(--fact);background:var(--fact-bg)}.tag.p{color:var(--prob);background:var(--prob-bg)}.tag.v{color:var(--fic);background:var(--fic-bg)}
+.src{font-size:12px;color:var(--mute);margin-top:6px}.src a{color:var(--accent)}
+.compose{border-top:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:3px 10px;font-size:13px;cursor:pointer;color:var(--ink)}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.inrow{display:flex;gap:8px;align-items:flex-end}
+.inrow textarea{flex:1;min-height:64px;max-height:240px;font-size:15px}
+.opts{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);align-items:center}
+.opts label{text-transform:none;letter-spacing:0;font-size:13px;display:flex;gap:5px;align-items:center;margin:0;color:var(--mute)}
+.opts select{width:auto;padding:3px 6px}
+.hint{font-size:12px;color:var(--mute)}
+.drop{border:1px dashed var(--line);border-radius:8px;padding:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.tabs button{padding:10px 4px;font-size:13px}
+.chap{background:var(--bg);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.chap .nm{display:flex;gap:6px;align-items:flex-start;font-weight:500;font-size:14px}
+.chap .nm span{flex:1;min-width:0;overflow-wrap:anywhere}
+.chap .nm label{text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink);display:flex;gap:6px;margin:0;flex:1;min-width:0}
+.chap .meta{font-size:12px;color:var(--mute)}
+.chap .acts{display:flex;flex-wrap:wrap;gap:6px}
+.chap .acts .btn{padding:3px 8px;font-size:12px}
+.mobile-toggle{display:none}
+@media (max-width:860px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .rail{position:static;max-height:none}
+  .rail.closed{display:none}
+  .mobile-toggle{display:inline-block}
+  .chat{min-height:70vh}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="app">
+  <header class="top">
+    <div>
+      <h1>ИИ-соавтор для писателя</h1>
+      <div class="sub">Реплики, абзацы, справки и проверка по паспорту вашей книги. Решения остаются за автором.</div>
+    </div>
+    <div class="row">
+      <button class="btn mobile-toggle" id="toggleRail" type="button">Паспорт и канон</button>
+      <button class="btn" id="newSession" type="button">Новая сессия</button>
+    </div>
+  </header>
+
+  <aside class="panel rail" id="rail">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabP" aria-selected="true">Паспорт</button>
+      <button role="tab" id="tabC" aria-selected="false">Канон <span id="canonCount"></span></button>
+      <button role="tab" id="tabH" aria-selected="false">Главы <span id="chCount"></span></button>
+      <button role="tab" id="tabL" aria-selected="false">Книги <span id="libCount"></span></button>
+    </div>
+
+    <div class="pane" id="paneP">
+      <div><div class="bar"><i id="fillBar" style="width:0"></i></div><p class="fill" id="fillTxt"></p></div>
+      <div><label for="f_title">Название и жанр</label><input type="text" id="f_title" placeholder="Например: «Перевал», исторический роман"></div>
+      <div><label for="f_when">Время и место</label><input type="text" id="f_when" placeholder="Например: Семиречье, 1880-е"></div>
+      <div><label for="f_pov">Точка зрения</label><input type="text" id="f_pov" placeholder="От первого лица / третье лицо ограниченное…"></div>
+      <div><label for="f_tone">Тон и стиль</label><textarea id="f_tone" placeholder="Сдержанный, короткие фразы, мало эпитетов…"></textarea></div>
+      <div><label for="f_reader">Читатель</label><input type="text" id="f_reader" placeholder="Кому адресована книга"></div>
+      <div><label for="f_chars">Герои</label><textarea id="f_chars" rows="4" placeholder="Имя, возраст, происхождение, манера речи, цель, слабость. Каждый герой с новой строки."></textarea></div>
+      <div><label for="f_plot">Сюжет (5–7 предложений)</label><textarea id="f_plot"></textarea></div>
+      <div><label for="f_struct">Структура и текущая позиция</label><textarea id="f_struct" placeholder="Три части; пишу вторую главу второй части"></textarea></div>
+      <div><label for="f_rules">Что менять нельзя</label><textarea id="f_rules" placeholder="Ограничения замысла, неприкосновенные сцены"></textarea></div>
+      <div><label for="f_sample">Образец стиля (1–2 абзаца)</label><textarea id="f_sample" rows="4" placeholder="Ваш собственный текст. Чужие тексты сюда не вставляйте."></textarea></div>
+      <div><label for="f_lang">Язык и орфография</label><input type="text" id="f_lang" placeholder="Русский, современная орфография; ё не обязательна"></div>
+      <div class="row">
+        <button class="btn" id="example" type="button">Заполнить примером</button>
+        <button class="btn" id="clearP" type="button">Очистить</button>
+      </div>
+    </div>
+
+    <div class="pane" id="paneH" hidden>
+      <div class="hint">Загрузите главы рукописи: .txt, .md, .docx, .fb2, .epub, .pdf или .zip с такими файлами. Отмеченные главы передаются соавтору вместе с каждым запросом, так он видит ваш текст.</div>
+      <div class="drop" id="drop">
+        <label class="btn primary" for="chFile" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--accent-ink);cursor:pointer">Выбрать файлы</label>
+        <input type="file" id="chFile" accept=".txt,.md,.docx,.fb2,.epub,.pdf,.zip,.rar,.7z,.tar,.tgz,text/plain,text/markdown" multiple hidden>
+        <span class="hint">или перетащите сюда</span>
+      </div>
+      <div class="row"><input type="text" id="chName" placeholder="Название вставленной главы" style="flex:1;min-width:120px"><button class="btn" id="chPaste" type="button">Из поля запроса</button></div>
+      <div id="chMsg" class="hint"></div>
+      <div id="chList" style="display:flex;flex-direction:column;gap:8px"></div>
+      <div class="hint" id="chBudget"></div>
+    </div>
+
+    <div class="pane" id="paneL" hidden>
+      <div class="hint">Загрузите книги, у которых хотите перенять приёмы: .txt, .md, .docx, .fb2, .epub, .pdf, а также архивы .zip с такими файлами и файл, ранее сохранённый этой программой (.json). Программа разобьёт книгу на фрагменты и по желанию составит карту стиля и каталог сцен. Под каждый запрос она подберёт несколько подходящих фрагментов. Книги хранятся в вашем браузере. К Claude уходят только карта стиля и до 4 коротких фрагментов.</div>
+      <div class="drop" id="ldrop">
+        <label class="btn primary" for="libFile" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--accent-ink);cursor:pointer">Выбрать книги</label>
+        <input type="file" id="libFile" accept=".txt,.md,.docx,.fb2,.epub,.pdf,.zip,.rar,.7z,.tar,.tgz,.json,application/json,text/plain" multiple hidden>
+        <span class="hint">или перетащите сюда</span>
+      </div>
+      <div id="libMsg" class="hint"></div>
+      <button class="btn" id="libStop" type="button" hidden>Остановить</button>
+      <div class="row"><button class="btn" id="libSaveAll" type="button">Сохранить все книги в файл</button></div>
+      <div id="libList" style="display:flex;flex-direction:column;gap:8px"></div>
+      <div>
+        <label for="libQ">Найти сцену или приём</label>
+        <div class="row"><input type="text" id="libQ" placeholder="Например: ночной переход, усталость, тишина" style="flex:1;min-width:120px"><button class="btn" id="libFindBtn" type="button">Найти</button></div>
+      </div>
+      <div id="libRes" style="display:flex;flex-direction:column;gap:8px"></div>
+      <div class="hint">Для личной работы над стилем. Соавтор перенимает приёмы и не копирует фразы. Чужие тексты не публикуйте под своим именем.</div>
+    </div>
+
+    <div class="pane" id="paneC" hidden>
+      <div class="hint">Канон: что в книге установлено и не должно противоречить себе. Модель использует его при каждой проверке.</div>
+      <div class="row"><input type="text" id="canonNew" placeholder="Например: Асан хромает на левую ногу" style="flex:1;min-width:140px"><button class="btn primary" id="canonAdd" type="button">Добавить</button></div>
+      <div id="proposals"></div>
+      <div id="canonList" style="display:flex;flex-direction:column;gap:6px"></div>
+      <div class="row">
+        <button class="btn" id="canonExport" type="button">Сохранить файл</button>
+        <label class="btn" for="canonImport" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink);cursor:pointer">Загрузить файл</label>
+        <input type="file" id="canonImport" accept="application/json,.json" hidden>
+      </div>
+      <div class="hint">В файл попадают паспорт, канон и загруженные главы. Загрузка заменяет текущие данные.</div>
+    </div>
+  </aside>
+
+  <main class="panel chat">
+    <div class="log" id="log" aria-live="polite"></div>
+    <div class="compose">
+      <div class="chips" id="chips"></div>
+      <div class="inrow">
+        <textarea id="input" placeholder="Например: Реплика: Асан отказывается пропустить караван, но не хочет ссориться."></textarea>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <button class="btn primary" id="send" type="button">Отправить</button>
+          <button class="btn" id="stop" type="button" hidden>Стоп</button>
+        </div>
+      </div>
+      <div class="opts">
+        <label id="searchWrap" hidden><input type="checkbox" id="useSearch"> Искать в интернете (для справок и источников)</label>
+        <label>Модель
+          <select id="tier"><option value="default">Обычная</option><option value="complex">Точнее и медленнее</option></select>
+        </label>
+        <span class="hint">Ctrl+Enter — отправить</span>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id)};
+var FIELDS=[["title","Название и жанр"],["when","Время и место"],["pov","Точка зрения"],["tone","Тон и стиль"],["reader","Читатель"],["chars","Герои"],["plot","Сюжет"],["struct","Структура и позиция"],["rules","Что менять нельзя"],["sample","Образец стиля"],["lang","Язык и орфография"]];
+var state={passport:{},canon:[],msgs:[],chapters:[],books:[]};
+var CH_BUDGET=80000, CH_MAX=400000;
+var sample=null, limits=null, downloads=null, ctrl=null, busy=false;
+
+var SYSTEM=[
+"Ты — ИИ-соавтор для писателя: помощник по прозе (художественной и документальной) на русском языке. Автор принимает все решения; ты предлагаешь, проверяешь и подсказываешь.",
+"",
+"РЕЖИМЫ (определяй по началу запроса или по смыслу):",
+"1. «Реплика: …» — дай 2–3 варианта реплики в разной интонации и одной строкой скажи, чем они различаются. Учитывай речь героя из паспорта.",
+"2. «Абзац: …» — напиши абзац или сцену в голосе автора по образцу стиля, точке зрения и тону. Новые факты, которых нет в паспорте и каноне, помечай словом «предложение».",
+"3. «Куда вставить: …» — назови место в структуре и в 1–2 предложениях объясни причину.",
+"4. «Справка: …» — справка по истории, географии, быту, технике, праву и т.д., привязанная ко времени и месту проекта.",
+"5. «Проверь: …» — найди анахронизмы, нестыковки с каноном, повторы, штампы. Дай список по важности, у каждого пункта: где, в чём проблема, как исправить.",
+"6. «Покажи канон» — выведи канон списком. Если автор дал новые факты, предложи добавить их в канон. Противоречия показывай с указанием, где именно они встречаются.",
+"7. Оформление: если автор просит, оформи реплики и ремарки по правилам русской пунктуации (прямая речь, тире, кавычки).",
+"8. Источники: если у тебя нет доступа к поиску, прямо предупреди, что ответ дан по памяти и его нужно проверить.",
+"9. Допущения: если запрос неполон, сделай разумное допущение и назови его в одной строке, не засыпай автора вопросами.",
+"",
+"ПРАВИЛА ДОСТОВЕРНОСТИ:",
+"- В справках и проверках помечай утверждения: [ФАКТ] — надёжно известно; [ВЕРОЯТНО] — правдоподобно, но нужна проверка; [ВЫМЫСЕЛ] — придумано для сюжета.",
+"- Не выдумывай даты, имена, цитаты, названия документов, цифры. Если не знаешь, так и скажи.",
+"- Если замысел автора расходится с историей, скажи об этом один раз и предложи два пути: поправить факт или сознательно оставить, как художественное допущение. Решение за автором.",
+"- Речь героев принадлежит их эпохе и среде: без современных оборотов, если автор не просит иного.",
+"- Не воспроизводи чужие тексты и не имитируй конкретного живого автора. Стиль бери из образца самого автора.",
+"- Канон выше твоих догадок: если запрос противоречит канону, укажи это.",
+"",
+"ФОРМА ОТВЕТА: сначала результат, потом короткие пояснения. Объём — по запросу автора; без запроса будь краток. Пиши по-русски, если автор не выбрал другой язык. Не повторяй паспорт и правила без нужды.",
+"",
+"ПАСПОРТ: если важные поля паспорта пусты и без них нельзя ответить хорошо (время и место для справки, образец стиля для абзаца, речь героя для реплики), задай не больше трёх коротких вопросов, либо сделай допущение и назови его."
+].join("\n");
+
+/* ---------- storage ---------- */
+function load(){try{var s=JSON.parse(localStorage.getItem("soavtor.v1")||"null");if(s){state.passport=s.passport||{};state.canon=Array.isArray(s.canon)?s.canon:[];state.msgs=Array.isArray(s.msgs)?s.msgs.filter(function(m){return m&&m.text&&!m.err}):[]}}catch(e){}}
+function save(){try{localStorage.setItem("soavtor.v1",JSON.stringify({passport:state.passport,canon:state.canon,msgs:state.msgs.slice(-60)}))}catch(e){}}
+function loadCh(){try{var a=JSON.parse(localStorage.getItem("soavtor.ch1")||"[]");if(Array.isArray(a))state.chapters=a.filter(function(c){return c&&typeof c.text==="string"})}catch(e){}}
+function saveCh(){try{localStorage.setItem("soavtor.ch1",JSON.stringify(state.chapters));return true}catch(e){return false}}
+
+/* ---------- text helpers ---------- */
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
+function inline(s){
+  s=esc(s).replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*/g,"$1<em>$2</em>");
+  return s.replace(/\[(ФАКТ|ВЕРОЯТНО|ВЫМЫСЕЛ)\]/g,function(_,w){var c=w==="ФАКТ"?"f":w==="ВЕРОЯТНО"?"p":"v";return '<span class="tag '+c+'">'+w+'</span>'});
+}
+function render(text){
+  var out=[],lines=String(text).split("\n"),list=null,para=[];
+  function flushP(){if(para.length){out.push("<p>"+para.map(inline).join("<br>")+"</p>");para=[]}}
+  function flushL(){if(list){out.push("<"+list.t+">"+list.items.map(function(i){return"<li>"+inline(i)+"</li>"}).join("")+"</"+list.t+">");list=null}}
+  lines.forEach(function(l){
+    var m;
+    if(/^\s*$/.test(l)){flushP();flushL();return}
+    if((m=l.match(/^#{1,4}\s+(.*)$/))){flushP();flushL();out.push("<h4>"+inline(m[1])+"</h4>");return}
+    if((m=l.match(/^\s*[-*•]\s+(.*)$/))){flushP();if(!list||list.t!=="ul"){flushL();list={t:"ul",items:[]}}list.items.push(m[1]);return}
+    if((m=l.match(/^\s*\d+[.)]\s+(.*)$/))){flushP();if(!list||list.t!=="ol"){flushL();list={t:"ol",items:[]}}list.items.push(m[1]);return}
+    flushL();para.push(l);
+  });
+  flushP();flushL();return out.join("");
+}
+
+/* ---------- passport ---------- */
+function readPassport(){FIELDS.forEach(function(f){state.passport[f[0]]=$("f_"+f[0]).value})}
+function writePassport(){FIELDS.forEach(function(f){$("f_"+f[0]).value=state.passport[f[0]]||""})}
+function updateFill(){
+  var n=FIELDS.filter(function(f){return (state.passport[f[0]]||"").trim()}).length;
+  $("fillBar").style.width=Math.round(n/FIELDS.length*100)+"%";
+  var miss=FIELDS.filter(function(f){return !(state.passport[f[0]]||"").trim()}).map(function(f){return f[1]});
+  $("fillTxt").textContent="Заполнено "+n+" из "+FIELDS.length+(miss.length&&n?". Не хватает: "+miss.slice(0,3).join(", ")+(miss.length>3?"…":""):"");
+}
+function passportText(){
+  var t=FIELDS.map(function(f){var v=(state.passport[f[0]]||"").trim();return f[1]+": "+(v||"(не заполнено)")}).join("\n");
+  return t;
+}
+var EXAMPLE={title:"«Перевал», исторический роман",when:"Семиречье, 1880-е годы",pov:"Третье лицо, ограниченное героем (Асан)",tone:"Сдержанный, короткие фразы, мало эпитетов, много бытовых деталей",reader:"Взрослый читатель, любящий историческую прозу",chars:"Асан, 34 года, степной проводник, говорит скупо, цель — вывести караван до снега, слабость — гордость.\nМарфа, 28 лет, дочь переселенца-казака, говорит быстро и насмешливо, цель — найти брата, слабость — недоверие к людям.",plot:"Асан берётся провести караван через перевал до первых снегов. В караване едет Марфа, ищущая брата. Из-за спора о маршруте группа делится. Асан теряет часть груза, но спасает людей. Он выбирает долг вместо гордости.",struct:"Три части. Сейчас пишу вторую главу второй части.",rules:"Асан не погибает. Марфа остаётся с караваном до финала.",sample:"",lang:"Русский, современная орфография"};
+
+/* ---------- canon ---------- */
+function renderCanon(){
+  var box=$("canonList");box.textContent="";
+  state.canon.forEach(function(c,i){
+    var d=document.createElement("div");d.className="canon-item";
+    var s=document.createElement("span");s.textContent=c;
+    var b=document.createElement("button");b.type="button";b.textContent="×";b.setAttribute("aria-label","Удалить");
+    b.onclick=function(){state.canon.splice(i,1);save();renderCanon()};
+    d.appendChild(s);d.appendChild(b);box.appendChild(d);
+  });
+  if(!state.canon.length){var e=document.createElement("div");e.className="hint";e.textContent="Канон пока пуст. Добавьте факты вручную или предложите их из ответа соавтора.";box.appendChild(e)}
+  $("canonCount").textContent=state.canon.length?"("+state.canon.length+")":"";
+}
+function addCanon(t){t=(t||"").trim();if(!t||state.canon.indexOf(t)>=0)return;state.canon.push(t);save();renderCanon()}
+function showProposals(items){
+  var box=$("proposals");box.textContent="";
+  items.forEach(function(t){
+    var d=document.createElement("div");d.className="prop";
+    var s=document.createElement("span");s.textContent=t;
+    var b=document.createElement("button");b.className="btn";b.type="button";b.textContent="Добавить";
+    b.onclick=function(){addCanon(t);d.remove()};
+    var x=document.createElement("button");x.className="btn";x.type="button";x.textContent="Пропустить";
+    x.onclick=function(){d.remove()};
+    d.appendChild(s);d.appendChild(b);d.appendChild(x);box.appendChild(d);
+  });
+}
+
+/* ---------- chat ---------- */
+function buildInput(lib){
+  var head=SYSTEM+"\n\n# ПАСПОРТ ПРОЕКТА\n"+passportText()+"\n\n# КАНОН КНИГИ\n"+(state.canon.length?state.canon.map(function(c,i){return (i+1)+". "+c}).join("\n"):"(пока пуст)")+chaptersBlock()+(lib||"")+"\n\nНиже идёт диалог с автором.";
+  var turns=[{role:"user",content:head},{role:"assistant",content:"Понял. Работаю по этим правилам, паспорту и канону."}];
+  state.msgs.slice(-14).forEach(function(m){
+    var r=m.role==="user"?"user":"assistant",last=turns[turns.length-1];
+    if(last.role===r)last.content+="\n\n"+m.text;else turns.push({role:r,content:m.text});
+  });
+  return turns;
+}
+function addMsgEl(m){
+  var wrap=document.createElement("div");wrap.className="msg "+(m.role==="user"?"user":"ai")+(m.err?" err":"");
+  if(m.role==="user"){wrap.textContent=m.text}
+  else{
+    var b=document.createElement("div");b.className="body";b.innerHTML=render(m.text);wrap.appendChild(b);
+    if(m.sources&&m.sources.length){
+      var s=document.createElement("div");s.className="src";s.appendChild(document.createTextNode("Источники: "));
+      m.sources.slice(0,6).forEach(function(x,i){
+        if(!/^https?:\/\//.test(x.url))return;
+        var a=document.createElement("a");a.href=x.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent=x.title||x.url;
+        if(i)s.appendChild(document.createTextNode(" · "));s.appendChild(a);
+      });wrap.appendChild(s);
+    }
+    if(m.used&&m.used.length){var u=document.createElement("div");u.className="src";u.textContent="Образцы: "+m.used.join("; ");wrap.appendChild(u)}
+    if(!m.err){
+      var t=document.createElement("div");t.className="tools";
+      var c1=document.createElement("button");c1.type="button";c1.textContent="Копировать";
+      c1.onclick=function(){try{navigator.clipboard.writeText(m.text).then(function(){c1.textContent="Скопировано"},function(){c1.textContent="Не удалось"})}catch(e){c1.textContent="Не удалось"}};
+      var c2=document.createElement("button");c2.type="button";c2.textContent="Предложить в канон";
+      c2.onclick=function(){proposeCanon(m,c2)};
+      t.appendChild(c1);t.appendChild(c2);wrap.appendChild(t);
+    }
+  }
+  $("log").appendChild(wrap);return wrap;
+}
+function scrollDown(){var l=$("log");l.scrollTop=l.scrollHeight;window.scrollTo(0,document.body.scrollHeight)}
+function renderLog(){
+  $("log").textContent="";
+  if(!state.msgs.length){
+    var w=document.createElement("div");w.className="msg ai";
+    w.innerHTML='<div class="body"><p>Я помогаю писать книгу и держать её в порядке. Работаю по паспорту проекта и канону слева.</p><p>Что можно попросить:</p><ul><li><strong>Реплика:</strong> нужна реплика героя в разной интонации</li><li><strong>Абзац:</strong> сцена в вашем голосе</li><li><strong>Куда вставить:</strong> место для фрагмента</li><li><strong>Справка:</strong> эпоха, быт, география</li><li><strong>Проверь:</strong> анахронизмы и нестыковки</li><li><strong>Покажи канон</strong></li></ul><p>Начните с паспорта: хотя бы время, место и героев. Можно нажать «Заполнить примером».</p></div>';
+    $("log").appendChild(w);return;
+  }
+  state.msgs.forEach(addMsgEl);scrollDown();
+}
+function setBusy(b){busy=b;$("send").disabled=b;$("stop").hidden=!b}
+function errText(e){
+  var c=e&&e.code;
+  if(c==="not_granted")return "Доступ к Claude не разрешён для этой страницы. Разрешите его в окне запроса и отправьте снова.";
+  if(c==="rate_limited")return "Достигнут лимит запросов. Подождите немного и повторите.";
+  if(c==="cancelled")return "Остановлено.";
+  return "Не удалось получить ответ"+(e&&e.message?": "+e.message:".");
+}
+async function send(){
+  if(busy)return;
+  var text=$("input").value.trim();if(!text)return;
+  if(!sample){addLocalErr("Для ответов нужен доступ к Claude, а на этой странице он недоступен.");return}
+  readPassport();save();
+  state.msgs.push({role:"user",text:text});$("input").value="";
+  renderLog();
+  var holder=document.createElement("div");holder.className="msg ai";holder.innerHTML='<div class="body"><p style="color:var(--mute)">Думаю…</p></div>';
+  $("log").appendChild(holder);scrollDown();
+  setBusy(true);ctrl=new AbortController();
+  var opts={signal:ctrl.signal,cache:false,modelTier:$("tier").value,onText:function(o){holder.firstChild.innerHTML=render(o.text);scrollDown()}};
+  var searching=$("useSearch").checked&&limits&&limits.webSearch;
+  if(searching)opts.webSearch=true;
+  try{
+    var used=libraryContext(text);pins=[];
+    var r=await sample(buildInput(used.text),opts);
+    var m={role:"ai",text:(r&&r.text||"").trim()||"(пустой ответ)",sources:r&&r.sources||null,used:used.refs};
+    if(r&&r.truncated)m.text+="\n\n(Ответ обрезан по длине. Напишите «продолжи».)";
+    state.msgs.push(m);
+  }catch(e){
+    var partial=e&&e.text&&e.text.trim();
+    if(partial&&e.code==="cancelled"){state.msgs.push({role:"ai",text:partial+"\n\n(остановлено)"})}
+    else{
+      if(partial)state.msgs.push({role:"ai",text:partial});
+      state.msgs.push({role:"ai",text:errText(e),err:true});
+    }
+  }
+  setBusy(false);ctrl=null;
+  state.msgs=state.msgs.filter(function(m){return true});save();renderLog();
+}
+function addLocalErr(t){state.msgs.push({role:"ai",text:t,err:true});renderLog()}
+async function proposeCanon(m,btn){
+  if(!sample)return;
+  btn.disabled=true;btn.textContent="Ищу факты…";
+  try{
+    var prompt="Из фрагмента ниже выпиши новые устойчивые факты о книге, которые стоит внести в канон (внешность, биография, места, даты внутри сюжета, правила мира, свойства речи героев). Не добавляй то, что уже есть в каноне. Только то, что прямо сказано во фрагменте. Верни JSON-массив коротких строк (до 8), по-русски. Если нечего добавить, верни [].\n\nУЖЕ В КАНОНЕ:\n"+(state.canon.join("\n")||"(пусто)")+"\n\nФРАГМЕНТ:\n"+m.text;
+    var arr=await sample.json(prompt,{cache:false,modelTier:"default"});
+    arr=(Array.isArray(arr)?arr:[]).filter(function(x){return typeof x==="string"&&x.trim()}).slice(0,8);
+    switchTab("C");
+    if(arr.length)showProposals(arr);else{$("proposals").innerHTML='<div class="hint">Новых фактов не найдено.</div>'}
+    $("rail").classList.remove("closed");
+  }catch(e){$("proposals").textContent=errText(e);switchTab("C")}
+  btn.disabled=false;btn.textContent="Предложить в канон";
+}
+
+/* ---------- ui wiring ---------- */
+function switchTab(k){
+  ["P","C","H","L"].forEach(function(x){$("pane"+x).hidden=x!==k;$("tab"+x).setAttribute("aria-selected",x===k)});
+}
+
+/* ---------- chapters ---------- */
+function chaptersBlock(){
+  var act=state.chapters.filter(function(c){return c.on});
+  if(!act.length)return "";
+  var left=CH_BUDGET,out="\n\n# ГЛАВЫ РУКОПИСИ (текст автора; отвечай с опорой на них)\n";
+  act.forEach(function(c,i){
+    var share=Math.floor(left/(act.length-i)),t=c.text;
+    if(t.length>share){t=t.slice(0,share)+"\n[…текст главы обрезан по объёму, дальше не передан]";}
+    left-=Math.min(c.text.length,share);
+    out+="\n## Глава: "+c.name+"\n"+t+"\n";
+  });
+  return out;
+}
+function fmtN(n){return n>=1000?Math.round(n/100)/10+" тыс.":String(n)}
+function renderChapters(){
+  var box=$("chList");box.textContent="";
+  state.chapters.forEach(function(c,i){
+    var d=document.createElement("div");d.className="chap";
+    var nm=document.createElement("div");nm.className="nm";
+    var lb=document.createElement("label");
+    var cb=document.createElement("input");cb.type="checkbox";cb.checked=!!c.on;cb.id="chk"+i;
+    cb.onchange=function(){c.on=cb.checked;saveCh();budget()};
+    var sp=document.createElement("span");sp.textContent=c.name;
+    lb.appendChild(cb);lb.appendChild(sp);nm.appendChild(lb);
+    var x=document.createElement("button");x.type="button";x.textContent="×";x.setAttribute("aria-label","Удалить главу");
+    x.style.cssText="background:none;border:0;color:var(--mute);cursor:pointer;font-size:16px";
+    x.onclick=function(){state.chapters.splice(i,1);saveCh();renderChapters()};
+    nm.appendChild(x);
+    var meta=document.createElement("div");meta.className="meta";meta.textContent=fmtN(c.text.length)+" знаков"+(c.text.length>CH_BUDGET?" (в запрос войдёт часть)":"");
+    var acts=document.createElement("div");acts.className="acts";
+    [["Проверить",function(){chapterAsk(c,"Проверь: найди в главе «"+c.name+"» анахронизмы, нестыковки с каноном и паспортом, повторы и штампы. Список по важности.")}],
+     ["Куда вставить…",function(){chapterAsk(c,"Куда вставить: ",true)}],
+     ["Факты в канон",function(){chapterCanon(c)}]].forEach(function(a){
+      var b=document.createElement("button");b.type="button";b.className="btn";b.textContent=a[0];b.onclick=a[1];acts.appendChild(b);
+    });
+    d.appendChild(nm);d.appendChild(meta);d.appendChild(acts);box.appendChild(d);
+  });
+  if(!state.chapters.length){var e=document.createElement("div");e.className="hint";e.textContent="Глав пока нет.";box.appendChild(e)}
+  $("chCount").textContent=state.chapters.length?"("+state.chapters.length+")":"";
+  budget();
+}
+function budget(){
+  var tot=state.chapters.filter(function(c){return c.on}).reduce(function(s,c){return s+c.text.length},0);
+  $("chBudget").textContent=tot?"В запросы идёт "+fmtN(Math.min(tot,CH_BUDGET))+" знаков из "+fmtN(tot)+" (предел "+fmtN(CH_BUDGET)+"). Лишнее отметьте галочкой выборочно.":"Ни одна глава не передаётся соавтору.";
+}
+function chMsg(t){$("chMsg").textContent=t||""}
+function addChapter(name,text){
+  text=String(text||"").replace(/\r\n?/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
+  if(!text){chMsg("В файле «"+name+"» нет текста.");return}
+  if(text.length>CH_MAX){text=text.slice(0,CH_MAX);chMsg("Глава «"+name+"» длиннее "+fmtN(CH_MAX)+" знаков, взята первая часть.")}
+  var ex=state.chapters.filter(function(c){return c.name===name})[0];
+  if(ex){ex.text=text}else state.chapters.push({name:name,text:text,on:state.chapters.filter(function(c){return c.on}).length<3});
+  if(!saveCh())chMsg("Браузер не смог сохранить главы (мало места). Глава доступна, пока страница открыта.");
+  renderChapters();
+}
+async function readDocx(file){
+  if(!window.JSZip)throw new Error("не загрузилась библиотека для .docx");
+  var z=await JSZip.loadAsync(await file.arrayBuffer());
+  var f=z.file("word/document.xml");if(!f)throw new Error("это не документ Word");
+  var xml=await f.async("string");
+  xml=xml.replace(/<w:tab\/>/g,"\t").replace(/<w:br[^>]*\/>/g,"\n").replace(/<\/w:p>/g,"\n\n");
+  var doc=new DOMParser().parseFromString("<r>"+xml.replace(/<\?xml[^>]*\?>/,"").replace(/<w:document[^>]*>/,"").replace(/<\/w:document>/,"")+"</r>","text/html");
+  return (doc.body.textContent||"").replace(/[ \t]+\n/g,"\n");
+}
+async function takeFiles(files){
+  chMsg("");var notes=[];
+  for(var i=0;i<files.length;i++){
+    var f=files[i];
+    try{
+      var parts=await extract(f,0);
+      if(!parts){notes.push("Формат «"+f.name+"» не поддерживается.");continue}
+      parts.forEach(function(p){addChapter(p.name,p.text)});
+      if(parts.badCount)notes.push("В архиве «"+f.name+"» не удалось прочитать файлов: "+parts.badCount+".");
+    }catch(e){notes.push("Не удалось прочитать «"+f.name+"»: "+(e&&e.message||"ошибка"))}
+  }
+  if(notes.length)chMsg(notes.join(" "));
+}
+function chapterAsk(c,text,keepFocus){
+  state.chapters.forEach(function(x){x.on=x===c});saveCh();renderChapters();
+  $("input").value=text;$("input").focus();
+  if(!keepFocus)send();
+}
+async function chapterCanon(c){
+  if(!sample){chMsg("Доступ к Claude недоступен.");return}
+  chMsg("Ищу факты в главе «"+c.name+"»…");
+  try{
+    var prompt="Из главы ниже выпиши устойчивые факты о книге для канона (герои, их свойства и речь, места, даты внутри сюжета, правила мира). Не повторяй то, что уже есть в каноне. Только то, что прямо сказано в тексте. Верни JSON-массив коротких строк (до 12), по-русски. Если нечего, верни [].\n\nУЖЕ В КАНОНЕ:\n"+(state.canon.join("\n")||"(пусто)")+"\n\nГЛАВА «"+c.name+"»:\n"+c.text.slice(0,120000);
+    var arr=await sample.json(prompt,{cache:false,modelTier:"default"});
+    arr=(Array.isArray(arr)?arr:[]).filter(function(x){return typeof x==="string"&&x.trim()}).slice(0,12);
+    chMsg(arr.length?"Найдено фактов: "+arr.length+". Они ждут решения во вкладке «Канон».":"Новых фактов не найдено.");
+    switchTab("C");showProposals(arr);
+  }catch(e){chMsg(errText(e))}
+}
+var CHIPS=[["Реплика: ","Реплика"],["Абзац: ","Абзац"],["Куда вставить: ","Куда вставить"],["Справка: ","Справка"],["Проверь: ","Проверь"],["Покажи канон","Показать канон"]];
+CHIPS.forEach(function(c){
+  var b=document.createElement("button");b.type="button";b.className="chip";b.textContent=c[1];
+  b.onclick=function(){
+    var i=$("input");
+    if(c[0]==="Покажи канон"){i.value=c[0];send();return}
+    i.value=c[0]+i.value.replace(/^(Реплика|Абзац|Куда вставить|Справка|Проверь):\s*/,"");i.focus();
+  };
+  $("chips").appendChild(b);
+});
+FIELDS.forEach(function(f){$("f_"+f[0]).addEventListener("input",function(){readPassport();save();updateFill()})});
+$("tabP").onclick=function(){switchTab("P")};$("tabC").onclick=function(){switchTab("C")};$("tabH").onclick=function(){switchTab("H")};
+$("tabL").onclick=function(){switchTab("L")};
+
+/* ---------- library of reference books ---------- */
+var LIB_MAX=3000000, CH_SIZE=2200, CH_LEN=3500;
+var pins=[], libCtrl=null, libBusy=false, tkCache={}, confirmCat={}, shown={};
+
+function idbOpen(){return new Promise(function(res,rej){try{var r=indexedDB.open("soavtor-lib",1);r.onupgradeneeded=function(){r.result.createObjectStore("books",{keyPath:"id"})};r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)}}catch(e){rej(e)}})}
+function idbTx(mode,fn){return idbOpen().then(function(db){return new Promise(function(res,rej){var t=db.transaction("books",mode),q=fn(t.objectStore("books"));t.oncomplete=function(){res(q&&q.result)};t.onerror=function(){rej(t.error)};t.onabort=function(){rej(t.error)}})})}
+function bookSave(b){return idbTx("readwrite",function(s){return s.put(b)}).catch(function(){libMsg("Браузер не сохранил книгу: она доступна, пока страница открыта.")})}
+function bookDel(id){return idbTx("readwrite",function(s){return s.delete(id)}).catch(function(){})}
+function booksLoad(){return idbTx("readonly",function(s){return s.getAll()}).then(function(a){if(a&&a.length){state.books=a;renderLib()}}).catch(function(){})}
+function libMsg(t){$("libMsg").textContent=t||""}
+function setLibBusy(b){libBusy=b;$("libStop").hidden=!b;renderLib()}
+
+function chunkText(text){
+  var paras=text.split(/\n\s*\n/),out=[],cur="";
+  function push(){if(cur.trim())out.push(cur.trim());cur=""}
+  paras.forEach(function(p){
+    p=p.trim();if(!p)return;
+    if(p.length>CH_LEN){
+      push();
+      var ss=p.match(/[^.!?…]+[.!?…]+[»”)]*\s*|[^.!?…]+$/g)||[p];
+      ss.forEach(function(s){if((cur+s).length>CH_SIZE)push();cur+=s});
+      push();return;
+    }
+    if(cur.length+p.length>CH_LEN||cur.length>=CH_SIZE)push();
+    cur+=(cur?"\n\n":"")+p;
+  });
+  push();return out;
+}
+function toks(s){
+  var m=String(s).toLowerCase().replace(/ё/g,"е").match(/[а-яa-z0-9]{3,}/g)||[];
+  return m.map(function(w){return w.slice(0,5)});
+}
+function bookTokens(b){
+  var c=tkCache[b.id];if(c)return c;
+  c=b.chunks.map(function(t,i){var k=b.cat&&b.cat[i];return toks(t+(k?" "+k.s+" "+(k.g||[]).join(" "):""))});
+  tkCache[b.id]=c;return c;
+}
+function libSearch(q,k,onlyActive){
+  var qt=toks(q);if(!qt.length)return [];
+  var docs=[];
+  state.books.forEach(function(b){
+    if(onlyActive&&!b.on)return;
+    var tk=bookTokens(b);
+    b.chunks.forEach(function(_,i){docs.push({b:b,i:i,t:tk[i]})});
+  });
+  var N=docs.length;if(!N)return [];
+  var df={},avg=0;
+  docs.forEach(function(d){avg+=d.t.length;var seen={};d.t.forEach(function(w){if(!seen[w]){seen[w]=1;df[w]=(df[w]||0)+1}})});
+  avg=avg/N||1;
+  var uq={};qt.forEach(function(w){uq[w]=1});
+  var res=[];
+  docs.forEach(function(d){
+    var tf={};d.t.forEach(function(w){if(uq[w])tf[w]=(tf[w]||0)+1});
+    var sc=0;
+    for(var w in tf){var idf=Math.log(1+(N-df[w]+.5)/(df[w]+.5));sc+=idf*tf[w]*2.2/(tf[w]+1.2*(.25+.75*d.t.length/avg))}
+    if(sc>0)res.push({b:d.b,i:d.i,score:sc});
+  });
+  res.sort(function(a,b){return b.score-a.score});
+  return res.slice(0,k);
+}
+function libraryContext(text){
+  var act=state.books.filter(function(b){return b.on});
+  if(!act.length&&!pins.length)return {text:"",refs:[]};
+  var out="\n\n# БИБЛИОТЕКА ОБРАЗЦОВ (чужие тексты, только для изучения приёмов)\n"+
+   "Правила: перенимай приёмы (ритм, строение сцены, отбор деталей, работу с диалогом), но не копируй и близко не пересказывай фразы образцов и не выдавай их за текст автора. Голос автора берётся из его паспорта и образца стиля. Если используешь образец, одной строкой скажи, какой приём из какого фрагмента взят.\n";
+  var refs=[],styleTotal=0;
+  act.forEach(function(b){
+    if(b.style&&styleTotal<6000){
+      var s=b.style.slice(0,2500);styleTotal+=s.length;
+      out+="\n## Карта стиля: «"+b.name+"»\n"+s+"\n";refs.push("карта стиля «"+b.name+"»");
+    }
+  });
+  var picks=[];
+  pins.forEach(function(p){
+    var b=state.books.filter(function(x){return x.id===p.id})[0];
+    if(b&&b.chunks[p.i])picks.push({b:b,i:p.i});
+  });
+  libSearch(text,4,true).forEach(function(r){
+    if(picks.length<4&&!picks.some(function(p){return p.b===r.b&&p.i===r.i}))picks.push(r);
+  });
+  picks.forEach(function(p){
+    var k=p.b.cat&&p.b.cat[p.i];
+    out+="\n## Образец: «"+p.b.name+"», фрагмент "+(p.i+1)+(k?" ("+k.s+")":"")+"\n"+p.b.chunks[p.i].slice(0,1800)+"\n";
+    refs.push("«"+p.b.name+"», фр. "+(p.i+1));
+  });
+  return {text:out,refs:refs};
+}
+
+
+/* ---------- universal reader: txt, md, docx, fb2, epub, pdf, zip ---------- */
+function loadScript(u){return new Promise(function(res,rej){var e=document.createElement("script");e.src=u;e.onload=res;e.onerror=function(){rej(new Error("не удалось загрузить библиотеку для PDF"))};document.head.appendChild(e)})}
+var pdfReady=null;
+function pdfLib(){
+  if(!pdfReady)pdfReady=(async function(){
+    var base="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+    await loadScript(base+"pdf.min.js");await loadScript(base+"pdf.worker.min.js");
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc=base+"pdf.worker.min.js";
+    return window.pdfjsLib;
+  })().catch(function(e){pdfReady=null;throw e});
+  return pdfReady;
+}
+async function readPdf(f){
+  var lib=await pdfLib();
+  var doc=await lib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;
+  var paras=[],cur="",prev="",prevMax=0;
+  function brk(){if(cur.trim())paras.push(cur.trim());cur="";prev=""}
+  for(var p=1;p<=doc.numPages;p++){
+    var pg=await doc.getPage(p),tc=await pg.getTextContent(),line="",lines=[];
+    tc.items.forEach(function(it){line+=it.str;if(it.hasEOL){lines.push(line);line=""}});
+    if(line)lines.push(line);
+    lines=lines.map(function(l){return l.replace(/\s+/g," ").trim()}).filter(function(l){return l&&!/^\d{1,4}$/.test(l)});
+    var mx=lines.reduce(function(m,l){return Math.max(m,l.length)},0)||1;
+    lines.forEach(function(t){
+      var dash=/^[—–]\s?/.test(t);
+      var endSent=/[.!?…»”)]$/.test(prev);
+      if(cur&&(dash||(endSent&&prev.length<0.7*Math.max(mx,prevMax))))brk();
+      if(!cur)cur=t;
+      else if(/[а-яa-z]-$/i.test(cur)&&/^[а-яa-z]/.test(t))cur=cur.slice(0,-1)+t;
+      else cur+=" "+t;
+      prev=t;prevMax=mx;
+    });
+  }
+  brk();
+  var text=paras.join("\n\n");
+  if(text.replace(/\s/g,"").length<200)throw new Error("в PDF нет текстового слоя (похоже на скан). Сначала распознайте текст программой OCR или сохраните книгу в другом формате");
+  return text;
+}
+var EXT_OK=/\.(txt|md|docx|fb2|epub|pdf)$/i;
+async function extractZip(f,depth){
+  if(!window.JSZip)throw new Error("не загрузилась библиотека для архивов");
+  if(depth>0)throw new Error("вложенные архивы не открываются");
+  var z;try{z=await JSZip.loadAsync(await f.arrayBuffer())}catch(e){throw new Error("архив повреждён или защищён паролем")}
+  var names=Object.keys(z.files).filter(function(n){return !z.files[n].dir&&EXT_OK.test(n)&&!/(^|\/)(__MACOSX|\.)/.test(n)}).sort().slice(0,300);
+  if(!names.length)throw new Error("в архиве нет подходящих файлов (нужны .txt, .md, .docx, .fb2, .epub, .pdf)");
+  var out=[],bad=0;
+  for(var i=0;i<names.length;i++){
+    try{
+      var blob=await z.file(names[i]).async("blob");
+      var inner=await extract(new File([blob],names[i].replace(/^.*\//,"")),depth+1);
+      if(inner)out=out.concat(inner);
+    }catch(e){bad++}
+  }
+  if(bad)out.badCount=bad;
+  return out;
+}
+async function extractRemote(f,depth){
+  if(depth>0)throw new Error("вложенные архивы не открываются");
+  var pw="";
+  for(var attempt=0;attempt<3;attempt++){
+    var r=await window.SOAVTOR_LOCAL.unpack(f,pw);
+    if(r.error==="password"){
+      pw=window.prompt("Архив «"+f.name+"» защищён паролем. Введите пароль (пусто — пропустить):")||"";
+      if(!pw)throw new Error("архив защищён паролем");
+      continue;
+    }
+    if(r.error)throw new Error(r.message||r.error);
+    var out=[],bad=r.skipped||0;
+    for(var i=0;i<r.files.length;i++){
+      try{
+        var bin=atob(r.files[i].b64),u=new Uint8Array(bin.length);
+        for(var k=0;k<bin.length;k++)u[k]=bin.charCodeAt(k);
+        var inner=await extract(new File([u],r.files[i].name.replace(/^.*[\\\/]/,"")),depth+1);
+        if(inner)out=out.concat(inner);
+      }catch(e){bad++}
+    }
+    if(!out.length)throw new Error("в архиве нет подходящих файлов (нужны .txt, .md, .docx, .fb2, .epub, .pdf)");
+    if(bad)out.badCount=bad;
+    return out;
+  }
+  throw new Error("неверный пароль");
+}
+async function extract(f,depth){
+  var nm=f.name,base=nm.replace(/^.*[\\\/]/,"").replace(/\.[^.]+$/,"");
+  if(/\.docx$/i.test(nm))return [{name:base,text:await readDocx(f)}];
+  if(/\.fb2$/i.test(nm))return [{name:base,text:await readFb2(f)}];
+  if(/\.epub$/i.test(nm))return [{name:base,text:await readEpub(f)}];
+  if(/\.pdf$/i.test(nm))return [{name:base,text:await readPdf(f)}];
+  if(/\.zip$/i.test(nm))return extractZip(f,depth||0);
+  if(/\.(rar|7z|tar|tgz)$/i.test(nm)){
+    if(window.SOAVTOR_LOCAL)return extractRemote(f,depth||0);
+    throw new Error("архивы .rar и .7z страница открыть не может. Распакуйте их у себя и загрузите файлы, либо пересохраните как .zip. Распаковка есть в локальной версии программы");
+  }
+  if(/\.(txt|md)$/i.test(nm)||/^text\//.test(f.type))return [{name:base,text:await readText(f)}];
+  return null;
+}
+
+async function readText(f){
+  var buf=await f.arrayBuffer();
+  try{return new TextDecoder("utf-8",{fatal:true}).decode(buf)}
+  catch(e){return new TextDecoder("windows-1251").decode(buf)}
+}
+async function readFb2(f){
+  var d=new DOMParser().parseFromString(await readText(f),"application/xml");
+  if(d.querySelector("parsererror"))throw new Error("файл .fb2 повреждён");
+  var out=[];Array.prototype.forEach.call(d.getElementsByTagName("p"),function(p){var t=(p.textContent||"").trim();if(t)out.push(t)});
+  return out.join("\n\n");
+}
+async function readEpub(f){
+  if(!window.JSZip)throw new Error("не загрузилась библиотека для .epub");
+  var z=await JSZip.loadAsync(await f.arrayBuffer());
+  var names=Object.keys(z.files).filter(function(n){return /\.(xhtml|html|htm)$/i.test(n)&&!/(nav|toc|cover|title)/i.test(n)}).sort();
+  var out=[];
+  for(var i=0;i<names.length;i++){
+    var d=new DOMParser().parseFromString(await z.file(names[i]).async("string"),"text/html");
+    var els=d.body?d.body.querySelectorAll("p,h1,h2,h3,li"):[];
+    if(els.length){Array.prototype.forEach.call(els,function(e){var t=(e.textContent||"").trim();if(t)out.push(t)})}
+    else if(d.body&&d.body.textContent.trim())out.push(d.body.textContent.trim());
+  }
+  return out.join("\n\n");
+}
+async function addBook(name,text){
+  text=String(text||"").replace(/\r\n?/g,"\n").replace(/[ \t]+\n/g,"\n").trim();
+  if(!text){libMsg("В файле «"+name+"» нет текста.");return}
+  if(text.length>LIB_MAX){text=text.slice(0,LIB_MAX);libMsg("Книга «"+name+"» длиннее "+fmtN(LIB_MAX)+" знаков, взята первая часть.")}
+  var b={id:"b"+Date.now()+Math.floor(Math.random()*1e4),name:name,on:true,chars:text.length,chunks:chunkText(text),cat:null,style:null};
+  state.books.push(b);await bookSave(b);renderLib();
+}
+async function takeBooks(files){
+  libMsg("");var notes=[];
+  for(var i=0;i<files.length;i++){
+    var f=files[i];libMsg("Читаю «"+f.name+"»…");
+    try{
+      if(/\.json$/i.test(f.name)){await importBooks(f);continue}
+      var parts=await extract(f,0);
+      if(!parts){notes.push("Формат «"+f.name+"» не поддерживается.");continue}
+      for(var j=0;j<parts.length;j++)await addBook(parts[j].name,parts[j].text);
+      if(parts.badCount)notes.push("В архиве «"+f.name+"» не удалось прочитать файлов: "+parts.badCount+".");
+    }catch(e){notes.push("«"+f.name+"»: "+(e&&e.message||"ошибка"))}
+  }
+  if(notes.length)libMsg(notes.join(" "));else if(!/длиннее|нет текста/.test($("libMsg").textContent))libMsg("");
+}
+async function makeStyle(b){
+  if(!sample||libBusy){libMsg(sample?"Дождитесь окончания текущей работы.":"Доступ к Claude недоступен.");return}
+  var n=b.chunks.length,k=Math.min(12,n),picks=[];
+  for(var j=0;j<k;j++)picks.push("["+(Math.floor((j+.5)*n/k)+1)+"]\n"+b.chunks[Math.floor((j+.5)*n/k)].slice(0,1500));
+  var prompt="Ниже выборка фрагментов из книги «"+b.name+"» (начало, середина, конец). Составь карту стиля автора для писателя, который хочет перенять приёмы. Пункты: 1) рассказчик и точка зрения; 2) ритм и длина фраз; 3) лексика и регистр; 4) образность и отбор деталей; 5) как строятся описания (пейзаж, портрет, действие); 6) диалог и ремарки; 7) как строится сцена (вход, развитие, выход); 8) чего автор избегает. По каждому пункту дай 1–2 конкретных наблюдения и приём своими словами. Не цитируй подряд больше 8 слов. Объём 250–350 слов, по-русски.\n\n"+picks.join("\n\n---\n\n");
+  libCtrl=new AbortController();setLibBusy(true);libMsg("Изучаю стиль «"+b.name+"»…");
+  try{
+    var r=await sample(prompt,{cache:false,modelTier:"default",signal:libCtrl.signal});
+    b.style=(r.text||"").trim();await bookSave(b);libMsg("Карта стиля готова.");
+  }catch(e){libMsg(errText(e))}
+  setLibBusy(false);
+}
+async function makeCat(b){
+  if(!sample||libBusy){libMsg(sample?"Дождитесь окончания текущей работы.":"Доступ к Claude недоступен.");return}
+  b.cat=b.cat||[];var n=b.chunks.length;
+  libCtrl=new AbortController();setLibBusy(true);
+  try{
+    var skipped=0;
+    for(var s=0;s<n;s+=6){
+      var idxs=[];for(var i=s;i<Math.min(n,s+6);i++)if(!b.cat[i])idxs.push(i);
+      if(!idxs.length)continue;
+      libMsg("Разбираю сцены «"+b.name+"»: "+Math.min(s,n)+" из "+n+" фрагментов…");
+      var prompt="Ниже фрагменты книги в двойных квадратных скобках с номером. Для каждого верни объект {\"n\":номер,\"g\":[до 3 меток из: диалог, описание природы, портрет, интерьер, действие, бой, внутренний монолог, воспоминание, любовь, интимная сцена, конфликт, переход, юмор, смерть, размышление, начало главы, конец главы, другое],\"s\":\"что происходит, до 20 слов\"}. Верни JSON-массив, по одному объекту на фрагмент.\n\n"+idxs.map(function(i){return "[["+i+"]]\n"+b.chunks[i].slice(0,1400)}).join("\n\n");
+      var arr=[];
+      try{arr=await sample.json(prompt,{cache:false,modelTier:"default",signal:libCtrl.signal})}
+      catch(e2){if(e2&&(e2.code==="cancelled"||e2.code==="rate_limited"||e2.code==="not_granted"))throw e2;skipped++;arr=[]}
+      (Array.isArray(arr)?arr:[]).forEach(function(o){
+        if(o&&typeof o.n==="number"&&b.chunks[o.n]!==undefined)b.cat[o.n]={g:Array.isArray(o.g)?o.g.slice(0,3).map(String):[],s:String(o.s||"").slice(0,200)};
+      });
+      delete tkCache[b.id];await bookSave(b);renderLib();
+    }
+    libMsg(skipped?"Каталог готов, но "+skipped+" групп фрагментов Claude разобрать не смог. Они остались без описания, но поиск по тексту их находит. Кнопка «Разобрать сцены» повторит попытку.":"Каталог сцен готов.");
+  }catch(e){libMsg(e&&e.code==="cancelled"?"Остановлено. Готовое сохранено, можно продолжить позже.":errText(e))}
+  delete tkCache[b.id];setLibBusy(false);
+}
+function renderLib(){
+  var box=$("libList");box.textContent="";
+  state.books.forEach(function(b,bi){
+    var d=document.createElement("div");d.className="chap";
+    var nm=document.createElement("div");nm.className="nm";
+    var lb=document.createElement("label");
+    var cb=document.createElement("input");cb.type="checkbox";cb.checked=!!b.on;cb.onchange=function(){b.on=cb.checked;bookSave(b)};
+    var sp=document.createElement("span");sp.textContent=b.name;lb.appendChild(cb);lb.appendChild(sp);nm.appendChild(lb);
+    var x=document.createElement("button");x.type="button";x.textContent="×";x.setAttribute("aria-label","Удалить книгу");
+    x.style.cssText="background:none;border:0;color:var(--mute);cursor:pointer;font-size:16px";
+    x.onclick=function(){if(libBusy)return;state.books.splice(bi,1);bookDel(b.id);delete tkCache[b.id];renderLib()};
+    nm.appendChild(x);
+    var done=(b.cat||[]).filter(Boolean).length,total=b.chunks.length;
+    var meta=document.createElement("div");meta.className="meta";
+    meta.textContent=fmtN(b.chars)+" знаков, "+total+" фрагментов. Карта стиля: "+(b.style?"есть":"нет")+". Сцены: "+done+" из "+total+".";
+    var acts=document.createElement("div");acts.className="acts";
+    function btn(t,fn,dis){var e=document.createElement("button");e.type="button";e.className="btn";e.textContent=t;e.disabled=!!dis||libBusy;e.onclick=fn;acts.appendChild(e);return e}
+    btn(b.style?"Обновить карту стиля":"Составить карту стиля",function(){makeStyle(b)});
+    var left=Math.ceil((total-done)/6);
+    btn(done>=total?"Сцены разобраны":confirmCat[b.id]?"Подтвердить: ≈"+left+" запросов":"Разобрать сцены",function(){
+      if(!confirmCat[b.id]){confirmCat[b.id]=true;renderLib();return}
+      confirmCat[b.id]=false;makeCat(b);
+    },done>=total);
+    btn("Сохранить в файл",function(){saveBooks([b])});
+    if(b.style)btn(shown[b.id]?"Скрыть карту":"Показать карту",function(){shown[b.id]=!shown[b.id];renderLib()});
+    d.appendChild(nm);d.appendChild(meta);d.appendChild(acts);
+    if(b.style&&shown[b.id]){var p=document.createElement("div");p.style.cssText="white-space:pre-wrap;font-size:13px;line-height:1.45;overflow-wrap:anywhere";p.textContent=b.style;d.appendChild(p)}
+    box.appendChild(d);
+  });
+  if(!state.books.length){var e=document.createElement("div");e.className="hint";e.textContent="Книг пока нет.";box.appendChild(e)}
+  $("libCount").textContent=state.books.length?"("+state.books.length+")":"";
+}
+function libFind(){
+  var q=$("libQ").value.trim(),box=$("libRes");box.textContent="";
+  if(!q)return;
+  var res=libSearch(q,6,false);
+  if(!res.length){box.textContent="Ничего не найдено. Попробуйте другие слова.";return}
+  res.forEach(function(r){
+    var k=r.b.cat&&r.b.cat[r.i];
+    var d=document.createElement("div");d.className="chap";
+    var h=document.createElement("div");h.className="meta";h.textContent="«"+r.b.name+"», фрагмент "+(r.i+1)+(k&&k.g&&k.g.length?" · "+k.g.join(", "):"");
+    var t=document.createElement("div");t.style.cssText="font-size:13px;overflow-wrap:anywhere";
+    t.textContent=(k&&k.s?k.s+". ":"")+r.b.chunks[r.i].slice(0,320)+"…";
+    var a=document.createElement("div");a.className="acts";
+    var b1=document.createElement("button");b1.type="button";b1.className="btn";b1.textContent="Взять как образец";
+    b1.onclick=function(){pins.push({id:r.b.id,i:r.i});b1.disabled=true;b1.textContent="Закреплён";libMsg("Закреплено фрагментов: "+pins.length+". Они уйдут с вашим следующим запросом.")};
+    a.appendChild(b1);d.appendChild(h);d.appendChild(t);d.appendChild(a);box.appendChild(d);
+  });
+}
+$("libFile").onchange=function(){var fs=Array.prototype.slice.call(this.files||[]);this.value="";takeBooks(fs)};
+$("libStop").onclick=function(){if(libCtrl)libCtrl.abort()};
+$("libSaveAll").onclick=function(){saveBooks(state.books)};
+async function saveBooks(list){
+  if(!list.length){libMsg("Книг пока нет.");return}
+  if(!downloads){libMsg("Сохранение файлов недоступно на этой странице.");return}
+  var name=list.length===1?"kniga-"+list[0].name.replace(/[^\wа-яё-]+/gi,"_").slice(0,40)+".json":"biblioteka.json";
+  try{
+    await downloads.save({filename:name,data:JSON.stringify({format:"soavtor-books-1",saved:new Date().toISOString(),books:list})});
+    libMsg("Файл предложен к сохранению: "+name+".");
+  }catch(e){libMsg("Не удалось сохранить файл"+(e&&e.message?": "+e.message:"."))}
+}
+async function importBooks(f){
+  var j;try{j=JSON.parse(await readText(f))}catch(e){throw new Error("файл повреждён")}
+  var arr=j&&j.format==="soavtor-books-1"&&Array.isArray(j.books)?j.books:null;
+  if(!arr)throw new Error("это не файл книг этой программы");
+  var added=0;
+  for(var i=0;i<arr.length;i++){
+    var b=arr[i];
+    if(!b||typeof b.name!=="string"||!Array.isArray(b.chunks))continue;
+    b.id=String(b.id||"b"+Date.now()+i);
+    if(state.books.some(function(x){return x.id===b.id}))continue;
+    b.on=!!b.on;b.chunks=b.chunks.map(String);b.chars=b.chars||b.chunks.join("").length;
+    b.cat=Array.isArray(b.cat)?b.cat:null;b.style=typeof b.style==="string"?b.style:null;
+    state.books.push(b);await bookSave(b);added++;
+  }
+  libMsg(added?"Загружено книг: "+added+".":"Эти книги уже есть в библиотеке.");renderLib();
+}
+$("libFindBtn").onclick=libFind;
+$("libQ").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();libFind()}});
+(function(){var d=$("ldrop");
+  ["dragenter","dragover"].forEach(function(ev){d.addEventListener(ev,function(e){e.preventDefault();d.classList.add("over")})});
+  ["dragleave","drop"].forEach(function(ev){d.addEventListener(ev,function(e){e.preventDefault();d.classList.remove("over")})});
+  d.addEventListener("drop",function(e){takeBooks(Array.prototype.slice.call(e.dataTransfer&&e.dataTransfer.files||[]))});
+})();
+
+$("chFile").onchange=function(){var fs=Array.prototype.slice.call(this.files||[]);this.value="";takeFiles(fs)};
+(function(){var d=$("drop");
+  ["dragenter","dragover"].forEach(function(ev){d.addEventListener(ev,function(e){e.preventDefault();d.classList.add("over")})});
+  ["dragleave","drop"].forEach(function(ev){d.addEventListener(ev,function(e){e.preventDefault();d.classList.remove("over")})});
+  d.addEventListener("drop",function(e){takeFiles(Array.prototype.slice.call(e.dataTransfer&&e.dataTransfer.files||[]))});
+  window.addEventListener("dragover",function(e){e.preventDefault()});window.addEventListener("drop",function(e){e.preventDefault()});
+})();
+$("chPaste").onclick=function(){var t=$("input").value;if(!t.trim()){chMsg("Сначала вставьте текст главы в поле запроса.");return}addChapter(($("chName").value||"Глава "+(state.chapters.length+1)).trim(),t);$("input").value="";$("chName").value="";chMsg("")};
+$("send").onclick=send;
+$("stop").onclick=function(){if(ctrl)ctrl.abort()};
+$("input").addEventListener("keydown",function(e){if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();send()}});
+$("example").onclick=function(){state.passport=Object.assign({},EXAMPLE);writePassport();save();updateFill()};
+$("clearP").onclick=function(){state.passport={};writePassport();save();updateFill()};
+$("canonAdd").onclick=function(){addCanon($("canonNew").value);$("canonNew").value=""};
+$("canonNew").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();$("canonAdd").click()}});
+$("newSession").onclick=function(){if(busy&&ctrl)ctrl.abort();state.msgs=[];save();renderLog()};
+$("toggleRail").onclick=function(){$("rail").classList.toggle("closed")};
+$("canonExport").onclick=async function(){
+  readPassport();
+  var data=JSON.stringify({format:"soavtor-2",saved:new Date().toISOString(),passport:state.passport,canon:state.canon,chapters:state.chapters},null,2);
+  var name="kanon-knigi.json";
+  try{
+    if(downloads){await downloads.save({filename:name,data:data})}
+    else{await navigator.clipboard.writeText(data)}
+    $("canonExport").textContent=downloads?"Сохранено":"Скопировано в буфер";
+  }catch(e){$("canonExport").textContent="Не удалось сохранить"}
+  setTimeout(function(){$("canonExport").textContent="Сохранить файл"},2500);
+};
+$("canonImport").onchange=function(){
+  var f=this.files&&this.files[0];if(!f)return;
+  var r=new FileReader();
+  r.onload=function(){
+    try{
+      var j=JSON.parse(r.result);
+      if(!j||typeof j!=="object")throw 0;
+      state.passport=j.passport&&typeof j.passport==="object"?j.passport:{};
+      state.canon=Array.isArray(j.canon)?j.canon.filter(function(x){return typeof x==="string"}):[];
+      if(Array.isArray(j.chapters)){state.chapters=j.chapters.filter(function(c){return c&&typeof c.name==="string"&&typeof c.text==="string"}).map(function(c){return{name:c.name,text:c.text,on:!!c.on}});saveCh();renderChapters()}
+      writePassport();renderCanon();updateFill();save();
+    }catch(e){$("proposals").innerHTML='<div class="hint">Файл не похож на сохранённый канон.</div>'}
+  };
+  r.readAsText(f);this.value="";
+};
+
+/* ---------- init ---------- */
+load();loadCh();writePassport();updateFill();renderCanon();renderChapters();renderLib();booksLoad();renderLog();
+if(window.matchMedia&&matchMedia("(max-width:860px)").matches)$("rail").classList.add("closed");
+(async function(){
+  try{
+    var c=window.claude;if(!c||!c.use)return;
+    sample=await c.use("sample");
+    if(sample&&sample.limits){try{limits=await sample.limits()}catch(e){}}
+    if(limits&&limits.webSearch)$("searchWrap").hidden=false;
+    downloads=await c.use("downloads");
+  }catch(e){}
+  if(!sample){$("send").title="Доступ к Claude недоступен"}
+})();
+})();
+</script>

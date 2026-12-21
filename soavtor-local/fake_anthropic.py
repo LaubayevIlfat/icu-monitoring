@@ -31,7 +31,9 @@ class H(BaseHTTPRequestHandler):
         ev("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
         last = req["messages"][-1]["content"]
         canned = CANNED
-        if "JSON-массив" in last:
+        if "JSON-объект" in last:
+            canned = json.dumps({"title": "Перевал, исторический роман", "when": "Семиречье, 1880-е", "pov": "Третье лицо, прошедшее время", "tone": "Сдержанный, короткие фразы", "reader": "", "chars": "Асан, 34 года, проводник, говорит скупо\nМарфа, 28 лет, дочь переселенца", "plot": "Асан ведёт караван через перевал.", "struct": "", "lang": "Русский, современная орфография"}, ensure_ascii=False)
+        elif "JSON-массив" in last:
             import re
             m = re.search(r"\((\d+) из (\d+)\):", last)
             canned = json.dumps(["Асан хромает на левую ногу", "Марфа родом из Верного", "Часть %s: перевал закрывается в ноябре" % (m.group(1) if m else "1")], ensure_ascii=False)

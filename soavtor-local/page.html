@@ -81,6 +81,9 @@ button{font-family:var(--ui)}
 .opts label{text-transform:none;letter-spacing:0;font-size:13px;display:flex;gap:5px;align-items:center;margin:0;color:var(--mute)}
 .opts select{width:auto;padding:3px 6px}
 .hint{font-size:12px;color:var(--mute)}
+.auto{border-color:var(--accent)!important;background:var(--accent-soft)!important}
+.pfbox{border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;background:var(--bg)}
+.chk{display:flex;gap:6px;align-items:flex-start;text-transform:none!important;letter-spacing:0!important;font-size:13px!important;color:var(--ink)!important}
 mark{background:var(--prob-bg);color:inherit;border-radius:2px;padding:0 1px}
 .drop{border:1px dashed var(--line);border-radius:8px;padding:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .drop.over{border-color:var(--accent);background:var(--accent-soft)}
@@ -136,6 +139,14 @@ mark{background:var(--prob-bg);color:inherit;border-radius:2px;padding:0 1px}
       <div><label for="f_rules">Что менять нельзя</label><textarea id="f_rules" placeholder="Ограничения замысла, неприкосновенные сцены"></textarea></div>
       <div><label for="f_sample">Образец стиля (1–2 абзаца)</label><textarea id="f_sample" rows="4" placeholder="Ваш собственный текст. Чужие тексты сюда не вставляйте."></textarea></div>
       <div><label for="f_lang">Язык и орфография</label><input type="text" id="f_lang" placeholder="Русский, современная орфография; ё не обязательна"></div>
+      <div class="pfbox">
+        <label for="pfSrc">Заполнить паспорт по тексту</label>
+        <select id="pfSrc"></select>
+        <div class="row"><button class="btn primary" id="pfRun" type="button">Заполнить паспорт</button></div>
+        <label class="chk"><input type="checkbox" id="pfOver"> Перезаписать уже заполненные поля</label>
+        <label class="chk"><input type="checkbox" id="pfAuto"> Заполнять сам при загрузке главы или книги, если паспорт пуст</label>
+        <div id="pfMsg" class="hint"></div>
+      </div>
       <div class="row">
         <button class="btn" id="example" type="button">Заполнить примером</button>
         <button class="btn" id="clearP" type="button">Очистить</button>
@@ -476,7 +487,7 @@ function renderChapters(){
   });
   if(!state.chapters.length){var e=document.createElement("div");e.className="hint";e.textContent="Глав пока нет.";box.appendChild(e)}
   $("chCount").textContent=state.chapters.length?"("+state.chapters.length+")":"";
-  budget();
+  budget();refreshSrc();
 }
 function budget(){
   var tot=state.chapters.filter(function(c){return c.on}).reduce(function(s,c){return s+c.text.length},0);
@@ -491,6 +502,7 @@ function addChapter(name,text){
   if(ex){ex.text=text}else state.chapters.push({name:name,text:text,on:state.chapters.filter(function(c){return c.on}).length<3});
   if(!saveCh())chMsg("Браузер не смог сохранить главы (мало места). Глава доступна, пока страница открыта.");
   renderChapters();
+  autoPassport(name,"chapter",text);
 }
 async function readDocx(file){
   if(!window.JSZip)throw new Error("не загрузилась библиотека для .docx");
@@ -828,6 +840,7 @@ async function addBook(name,text){
   if(text.length>LIB_MAX){text=text.slice(0,LIB_MAX);libMsg("Книга «"+name+"» длиннее "+fmtN(LIB_MAX)+" знаков, взята первая часть.")}
   var b={id:"b"+Date.now()+Math.floor(Math.random()*1e4),name:name,on:true,chars:text.length,chunks:chunkText(text),cat:null,style:null};
   state.books.push(b);await bookSave(b);renderLib();
+  autoPassport(name,"book",text);
 }
 async function takeBooks(files){
   libMsg("");var notes=[];
@@ -911,6 +924,7 @@ function renderLib(){
   });
   if(!state.books.length){var e=document.createElement("div");e.className="hint";e.textContent="Книг пока нет.";box.appendChild(e)}
   $("libCount").textContent=state.books.length?"("+state.books.length+")":"";
+  refreshSrc();
 }
 function libFind(){
   var q=$("libQ").value.trim(),box=$("libRes");box.textContent="";
@@ -1045,6 +1059,94 @@ $("canonImport").onchange=async function(){
     }catch(e){canonMsg("Не удалось прочитать «"+f.name+"»: "+(e&&e.message||"ошибка"))}
   }
 };
+
+/* ---------- passport from books ---------- */
+var pfBusy=false;
+try{state.autoFill=localStorage.getItem("soavtor.auto")!=="0"}catch(e){state.autoFill=true}
+function pfMsg(t){$("pfMsg").textContent=t||""}
+function pickText(text,n,each){
+  if(text.length<=n*each)return text;
+  var out=[];
+  for(var i=0;i<n;i++){var st=Math.floor(i*(text.length-each)/(n-1));out.push(text.slice(st,st+each))}
+  return out.join("\n\n[…]\n\n");
+}
+function ownSample(text){
+  var paras=text.split(/\n\s*\n/).map(function(x){return x.trim()}).filter(function(x){return x.length>=300&&x.length<=1100&&!/^[—–-]/.test(x)&&(x.match(/[—–]/g)||[]).length<3});
+  if(!paras.length)return "";
+  return paras[Math.floor(paras.length/2)];
+}
+function pfSources(){
+  var o=[];
+  if(state.chapters.length>1)o.push({v:"ch:*",t:"Все главы",kind:"chapter"});
+  state.chapters.forEach(function(c,i){o.push({v:"ch:"+i,t:"Глава: "+c.name,kind:"chapter"})});
+  state.books.forEach(function(b){o.push({v:"bk:"+b.id,t:"Книга: "+b.name,kind:"book"})});
+  return o;
+}
+function refreshSrc(){
+  var sel=$("pfSrc");if(!sel)return;
+  var cur=sel.value,list=pfSources();
+  sel.textContent="";
+  if(!list.length){var op=document.createElement("option");op.value="";op.textContent="Загрузите главу или книгу";sel.appendChild(op);return}
+  list.forEach(function(s){var op=document.createElement("option");op.value=s.v;op.textContent=s.t;sel.appendChild(op)});
+  if(cur&&list.some(function(s){return s.v===cur}))sel.value=cur;
+}
+function srcText(v){
+  if(v==="ch:*")return {name:"все главы",kind:"chapter",text:state.chapters.map(function(c){return c.text}).join("\n\n")};
+  if(v.indexOf("ch:")===0){var c=state.chapters[+v.slice(3)];return c?{name:c.name,kind:"chapter",text:c.text}:null}
+  if(v.indexOf("bk:")===0){var b=state.books.filter(function(x){return "bk:"+x.id===v})[0];return b?{name:b.name,kind:"book",text:b.chunks.join("\n\n")}:null}
+  return null;
+}
+async function passportFromText(name,kind,text,overwrite){
+  if(pfBusy){pfMsg("Дождитесь окончания разбора.");return}
+  if(!sample){pfMsg("Доступ к Claude недоступен.");return}
+  text=String(text||"").trim();
+  if(!text){pfMsg("В «"+name+"» нет текста.");return}
+  pfBusy=true;$("pfRun").disabled=true;pfMsg("Читаю «"+name+"» и заполняю паспорт…");
+  try{
+    var prompt="Ты помогаешь писателю составить паспорт книги по её тексту. Ниже выдержки из текста «"+name+"» (начало, середина, конец). Верни один JSON-объект с ключами-строками:\n"+
+      "title: название и жанр (название только если оно названо в тексте, иначе одно жанровое слово или пусто);\n"+
+      "when: время и место действия;\n"+
+      "pov: точка зрения и время повествования;\n"+
+      "tone: тон и стиль в 1–2 фразах (ритм, лексика, детали);\n"+
+      "reader: предполагаемый читатель;\n"+
+      "chars: герои, каждый с новой строки: Имя, возраст, происхождение, манера речи, цель, слабость (только то, что видно из текста; до 6 героев);\n"+
+      "plot: что происходит, 3–6 предложений, без выдумок о том, чего нет в выдержках;\n"+
+      "struct: что за часть книги в выдержках (если неизвестно, пусто);\n"+
+      "lang: язык и орфография (например: русский, современная орфография).\n"+
+      "Если что-то нельзя определить по тексту, ставь пустую строку. Ничего не выдумывай, не цитируй длинные фрагменты. Только JSON-объект.\n\nВЫДЕРЖКИ:\n"+pickText(text,3,23000);
+    var obj=await sample.json(prompt,{cache:false,modelTier:"default"});
+    if(!obj||typeof obj!=="object"||Array.isArray(obj))throw {code:"invalid_json",message:"ответ не удалось разобрать"};
+    var filled=[];
+    var map={title:"Название и жанр",when:"Время и место",pov:"Точка зрения",tone:"Тон и стиль",reader:"Читатель",chars:"Герои",plot:"Сюжет",struct:"Структура",lang:"Язык и орфография"};
+    Object.keys(map).forEach(function(k){
+      var v=typeof obj[k]==="string"?obj[k].trim():"";
+      if(!v)return;
+      if(!overwrite&&(state.passport[k]||"").trim())return;
+      state.passport[k]=v;filled.push(map[k]);$("f_"+k).classList.add("auto");
+    });
+    if(kind==="chapter"){
+      var smp=ownSample(text);
+      if(smp&&(overwrite||!(state.passport.sample||"").trim())){state.passport.sample=smp;filled.push("Образец стиля");$("f_sample").classList.add("auto")}
+    }
+    writePassport();save();updateFill();
+    pfMsg(filled.length?"Заполнено по «"+name+"»: "+filled.join(", ")+". Проверьте и поправьте. Поля «Что менять нельзя» и «Читатель» лучше уточнить самому.":"Новых данных для паспорта не найдено (заполненные поля не тронуты).");
+  }catch(e){pfMsg(errText(e))}
+  pfBusy=false;$("pfRun").disabled=false;
+}
+function autoPassport(name,kind,text){
+  if(!state.autoFill||pfBusy||!sample)return;
+  var n=FIELDS.filter(function(f){return (state.passport[f[0]]||"").trim()}).length;
+  if(n>0)return;
+  passportFromText(name,kind,text,false);
+}
+FIELDS.forEach(function(f){$("f_"+f[0]).addEventListener("input",function(){this.classList.remove("auto")})});
+$("pfRun").onclick=function(){
+  var v=$("pfSrc").value,s=v&&srcText(v);
+  if(!s){pfMsg("Сначала загрузите главу или книгу на вкладках «Главы» и «Книги».");return}
+  passportFromText(s.name,s.kind,s.text,$("pfOver").checked);
+};
+$("pfAuto").checked=!!state.autoFill;
+$("pfAuto").onchange=function(){state.autoFill=this.checked;try{localStorage.setItem("soavtor.auto",this.checked?"1":"0")}catch(e){}};
 
 /* ---------- init ---------- */
 load();loadCh();writePassport();updateFill();renderCanon();renderChapters();renderLib();booksLoad();renderLog();

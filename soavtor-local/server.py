@@ -36,6 +36,7 @@ MODELS = {
 }
 PAGE = os.path.join(HERE, "page.html")
 LOCK = threading.Lock()
+JOBS = {}
 STATS = {"requests": 0, "in_bytes": 0, "out_chars": 0}
 OK_EXT = (".txt", ".md", ".docx", ".fb2", ".epub", ".pdf", ".zip", ".djvu", ".djv", ".mobi", ".azw", ".azw3", ".prc")
 MAX_OCR_SEC = int(os.environ.get("MAX_OCR_SEC", "3600"))
@@ -183,7 +184,7 @@ def reflow(text):
     return "\n\n".join(paras)
 
 
-def read_djvu(data):
+def read_djvu(data, progress=lambda m: None):
     """Сначала берётся готовый текстовый слой (djvutxt). Если его нет, скан распознаётся программой Tesseract (долго)."""
     if not DJVUTXT:
         return {"error": "no_tool", "message": "Для DjVu нужна бесплатная программа DjVuLibre (djvu.sourceforge.net). Установите её и перезапустите программу."}
@@ -192,29 +193,46 @@ def read_djvu(data):
         src = os.path.join(tmp, "in.djvu")
         with open(src, "wb") as f:
             f.write(data)
-        r = subprocess.run([DJVUTXT, src], capture_output=True, timeout=300)
+        progress("Читаю текстовый слой DjVu…")
+        r = subprocess.run([DJVUTXT, src], capture_output=True, timeout=600)
         text = r.stdout.decode("utf-8", "replace")
+        if r.returncode != 0 and not text.strip():
+            err = r.stderr.decode("utf-8", "replace").strip().splitlines()
+            return {"error": "bad_djvu", "message": "DjVuLibre не смогла открыть файл (%s). Возможно, он повреждён или это «индексный» DjVu из нескольких файлов." % (err[-1][:120] if err else "ошибка %d" % r.returncode)}
         if len(text.replace("\f", "").strip()) >= 200:
             return {"text": reflow(text), "ocr": False}
         if not (DDJVU and DJVUSED and TESSERACT):
             return {"error": "no_text", "message": "В файле DjVu нет текстового слоя (это скан). Для распознавания установите DjVuLibre и Tesseract OCR с русским языком (см. README.md), либо возьмите книгу в другом формате."}
-        langs = subprocess.run([TESSERACT, "--list-langs"], capture_output=True, text=True).stdout
+        lr = subprocess.run([TESSERACT, "--list-langs"], capture_output=True)
+        langs = (lr.stdout + lr.stderr).decode("utf-8", "replace")
         lang = "rus+eng" if "rus" in langs and "eng" in langs else ("rus" if "rus" in langs else "")
         if not lang:
             return {"error": "no_lang", "message": "В Tesseract нет русского языка. Установите rus.traineddata (см. README.md)."}
-        n = int(subprocess.run([DJVUSED, "-e", "n", src], capture_output=True, text=True).stdout.strip() or 0)
+        try:
+            n = int(subprocess.run([DJVUSED, src, "-e", "n"], capture_output=True, text=True).stdout.strip() or 0)
+        except ValueError:
+            n = 0
+        if n <= 0:
+            return {"error": "bad_djvu", "message": "Не удалось определить число страниц DjVu."}
         t0, parts, done = time.time(), [], 0
         sys.stderr.write("DjVu без текстового слоя: распознаю %d стр. (это долго)\n" % n)
+        progress("В файле нет текстового слоя, распознаю %d стр. Это долго." % n)
         for i in range(1, n + 1):
             if time.time() - t0 > MAX_OCR_SEC:
                 break
-            img = os.path.join(tmp, "p%d.tif" % i)
-            subprocess.run([DDJVU, "-format=tiff", "-page=%d" % i, src, img], capture_output=True, timeout=300)
-            if os.path.exists(img):
+            img = None
+            for fmt, ext in (("tiff", "tif"), ("pnm", "pnm")):
+                cand = os.path.join(tmp, "p%d.%s" % (i, ext))
+                subprocess.run([DDJVU, "-format=" + fmt, "-page=%d" % i, src, cand], capture_output=True, timeout=300)
+                if os.path.exists(cand) and os.path.getsize(cand) > 0:
+                    img = cand
+                    break
+            if img:
                 o = subprocess.run([TESSERACT, img, "stdout", "-l", lang], capture_output=True, timeout=300)
                 parts.append(o.stdout.decode("utf-8", "replace"))
                 os.remove(img)
             done = i
+            progress("Распознаю скан DjVu: %d из %d стр." % (i, n))
             if i % 10 == 0 or i == n:
                 sys.stderr.write("  распознано %d из %d стр.\n" % (i, n))
         res = {"text": reflow("\f".join(parts)), "ocr": True}
@@ -292,6 +310,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, page_html())
             except Exception as e:
                 self._send(500, "Не удалось открыть страницу: %s" % e, "text/plain; charset=utf-8")
+        elif path == "/api/djvu":
+            from urllib.parse import parse_qs, urlparse
+            jid = parse_qs(urlparse(self.path).query).get("job", [""])[0]
+            job = JOBS.get(jid)
+            if not job:
+                return self._send(404, json.dumps({"error": "no_job"}), "application/json")
+            out = {"state": job["state"], "msg": job["msg"]}
+            if job["state"] == "done":
+                out["result"] = job["result"]
+                JOBS.pop(jid, None)
+            self._send(200, json.dumps(out, ensure_ascii=False), "application/json; charset=utf-8")
         elif path == "/api/status":
             self._send(200, json.dumps({"key": bool(API_KEY), "models": MODELS, "unpacker": UNPACKER[1], "stats": STATS}), "application/json")
         else:
@@ -349,16 +378,25 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, json.dumps(result, ensure_ascii=False), "application/json; charset=utf-8")
 
     def djvu_req(self):
+        """Чтение DjVu идёт в фоне: страница опрашивает ход работы, поэтому долгое распознавание не обрывается по тайм-ауту."""
         n = int(self.headers.get("Content-Length") or 0)
         data = self.rfile.read(n)
-        try:
-            res = read_djvu(data)
-        except subprocess.TimeoutExpired:
-            res = {"error": "timeout", "message": "Чтение DjVu заняло слишком долго."}
-        except Exception as e:
-            res = {"error": "failed", "message": "Ошибка чтения DjVu: %s" % e}
-        sys.stderr.write("djvu: %d КБ, %s\n" % (len(data) // 1024, res.get("error") or ("распознано" if res.get("ocr") else "текстовый слой")))
-        self._send(200, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8")
+        jid = "j%d" % int(time.time() * 1000)
+        job = {"state": "running", "msg": "Принято, начинаю…"}
+        JOBS[jid] = job
+
+        def work():
+            try:
+                res = read_djvu(data, lambda m: job.__setitem__("msg", m))
+            except subprocess.TimeoutExpired:
+                res = {"error": "timeout", "message": "Чтение DjVu заняло слишком долго."}
+            except Exception as e:
+                res = {"error": "failed", "message": "Ошибка чтения DjVu: %s" % e}
+            sys.stderr.write("djvu: %d КБ, %s\n" % (len(data) // 1024, res.get("error") or ("распознано" if res.get("ocr") else "текстовый слой")))
+            job["result"] = res
+            job["state"] = "done"
+        threading.Thread(target=work, daemon=True).start()
+        self._send(200, json.dumps({"job": jid}), "application/json")
 
     def unpack_req(self):
         n = int(self.headers.get("Content-Length") or 0)

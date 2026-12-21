@@ -74,10 +74,20 @@
   };
 
   window.SOAVTOR_LOCAL = {
-    djvu: async function (file) {
-      var resp;
-      try { resp = await fetch("/api/djvu", { method: "POST", body: file }); } catch (e) { return { error: "network", message: "нет связи с локальным сервером" }; }
-      try { return await resp.json(); } catch (e) { return { error: "bad_response", message: "сервер вернул непонятный ответ" }; }
+    djvu: async function (file, onProgress) {
+      var start;
+      try { start = await (await fetch("/api/djvu", { method: "POST", body: file })).json(); }
+      catch (e) { return { error: "network", message: "нет связи с локальным сервером" }; }
+      if (!start.job) return { error: "bad_response", message: "сервер не принял файл" };
+      for (;;) {
+        await new Promise(function (r) { setTimeout(r, 1500); });
+        var st;
+        try { st = await (await fetch("/api/djvu?job=" + start.job)).json(); }
+        catch (e) { return { error: "network", message: "потеряна связь с локальным сервером" }; }
+        if (st.error) return { error: st.error, message: "задача не найдена: перезапустите программу" };
+        if (st.state === "done") return st.result;
+        if (onProgress) onProgress(st.msg);
+      }
     },
     unpack: async function (file, password) {
       var resp;

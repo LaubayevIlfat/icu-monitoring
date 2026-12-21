@@ -707,7 +707,7 @@ async function extract(f,depth){
   if(/\.zip$/i.test(nm))return extractZip(f,depth||0);
   if(/\.djvu?$/i.test(nm)){
     if(!window.SOAVTOR_LOCAL)throw new Error("формат DjVu читается только в локальной версии программы");
-    var r=await window.SOAVTOR_LOCAL.djvu(f);
+    var r=await window.SOAVTOR_LOCAL.djvu(f,function(m){try{libMsg("«"+f.name+"»: "+m);chMsg("«"+f.name+"»: "+m)}catch(e){}});
     if(r.error)throw new Error(r.message||r.error);
     if(r.note)console.warn(r.note);
     var res=[{name:base,text:r.text}];if(r.note)res.note=r.note;return res;

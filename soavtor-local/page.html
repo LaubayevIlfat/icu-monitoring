@@ -145,7 +145,7 @@ button{font-family:var(--ui)}
       <div class="hint">Загрузите главы рукописи: .txt, .md, .docx, .fb2, .epub, .pdf или .zip с такими файлами. Отмеченные главы передаются соавтору вместе с каждым запросом, так он видит ваш текст.</div>
       <div class="drop" id="drop">
         <label class="btn primary" for="chFile" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--accent-ink);cursor:pointer">Выбрать файлы</label>
-        <input type="file" id="chFile" accept=".txt,.md,.docx,.fb2,.epub,.pdf,.zip,.rar,.7z,.tar,.tgz,text/plain,text/markdown" multiple hidden>
+        <input type="file" id="chFile" accept=".txt,.md,.docx,.fb2,.epub,.pdf,.djvu,.djv,.zip,.rar,.7z,.tar,.tgz,text/plain,text/markdown" multiple hidden>
         <span class="hint">или перетащите сюда</span>
       </div>
       <div class="row"><input type="text" id="chName" placeholder="Название вставленной главы" style="flex:1;min-width:120px"><button class="btn" id="chPaste" type="button">Из поля запроса</button></div>
@@ -155,10 +155,10 @@ button{font-family:var(--ui)}
     </div>
 
     <div class="pane" id="paneL" hidden>
-      <div class="hint">Загрузите книги, у которых хотите перенять приёмы: .txt, .md, .docx, .fb2, .epub, .pdf, а также архивы .zip с такими файлами и файл, ранее сохранённый этой программой (.json). Программа разобьёт книгу на фрагменты и по желанию составит карту стиля и каталог сцен. Под каждый запрос она подберёт несколько подходящих фрагментов. Книги хранятся в вашем браузере. К Claude уходят только карта стиля и до 4 коротких фрагментов.</div>
+      <div class="hint">Загрузите книги, у которых хотите перенять приёмы: .txt, .md, .docx, .fb2, .epub, .pdf (в локальной версии ещё .djvu), а также архивы .zip с такими файлами и файл, ранее сохранённый этой программой (.json). Программа разобьёт книгу на фрагменты и по желанию составит карту стиля и каталог сцен. Под каждый запрос она подберёт несколько подходящих фрагментов. Книги хранятся в вашем браузере. К Claude уходят только карта стиля и до 4 коротких фрагментов.</div>
       <div class="drop" id="ldrop">
         <label class="btn primary" for="libFile" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--accent-ink);cursor:pointer">Выбрать книги</label>
-        <input type="file" id="libFile" accept=".txt,.md,.docx,.fb2,.epub,.pdf,.zip,.rar,.7z,.tar,.tgz,.json,application/json,text/plain" multiple hidden>
+        <input type="file" id="libFile" accept=".txt,.md,.docx,.fb2,.epub,.pdf,.djvu,.djv,.zip,.rar,.7z,.tar,.tgz,.json,application/json,text/plain" multiple hidden>
         <span class="hint">или перетащите сюда</span>
       </div>
       <div id="libMsg" class="hint"></div>
@@ -491,6 +491,7 @@ async function takeFiles(files){
       if(!parts){notes.push("Формат «"+f.name+"» не поддерживается.");continue}
       parts.forEach(function(p){addChapter(p.name,p.text)});
       if(parts.badCount)notes.push("В архиве «"+f.name+"» не удалось прочитать файлов: "+parts.badCount+".");
+      if(parts.note)notes.push("«"+f.name+"»: "+parts.note);
     }catch(e){notes.push("Не удалось прочитать «"+f.name+"»: "+(e&&e.message||"ошибка"))}
   }
   if(notes.length)chMsg(notes.join(" "));
@@ -652,7 +653,7 @@ async function readPdf(f){
   if(text.replace(/\s/g,"").length<200)throw new Error("в PDF нет текстового слоя (похоже на скан). Сначала распознайте текст программой OCR или сохраните книгу в другом формате");
   return text;
 }
-var EXT_OK=/\.(txt|md|docx|fb2|epub|pdf)$/i;
+var EXT_OK=/\.(txt|md|docx|fb2|epub|pdf|djvu?)$/i;
 async function extractZip(f,depth){
   if(!window.JSZip)throw new Error("не загрузилась библиотека для архивов");
   if(depth>0)throw new Error("вложенные архивы не открываются");
@@ -703,6 +704,13 @@ async function extract(f,depth){
   if(/\.epub$/i.test(nm))return [{name:base,text:await readEpub(f)}];
   if(/\.pdf$/i.test(nm))return [{name:base,text:await readPdf(f)}];
   if(/\.zip$/i.test(nm))return extractZip(f,depth||0);
+  if(/\.djvu?$/i.test(nm)){
+    if(!window.SOAVTOR_LOCAL)throw new Error("формат DjVu читается только в локальной версии программы");
+    var r=await window.SOAVTOR_LOCAL.djvu(f);
+    if(r.error)throw new Error(r.message||r.error);
+    if(r.note)console.warn(r.note);
+    var res=[{name:base,text:r.text}];if(r.note)res.note=r.note;return res;
+  }
   if(/\.(rar|7z|tar|tgz)$/i.test(nm)){
     if(window.SOAVTOR_LOCAL)return extractRemote(f,depth||0);
     throw new Error("архивы .rar и .7z страница открыть не может. Распакуйте их у себя и загрузите файлы, либо пересохраните как .zip. Распаковка есть в локальной версии программы");
@@ -752,6 +760,7 @@ async function takeBooks(files){
       if(!parts){notes.push("Формат «"+f.name+"» не поддерживается.");continue}
       for(var j=0;j<parts.length;j++)await addBook(parts[j].name,parts[j].text);
       if(parts.badCount)notes.push("В архиве «"+f.name+"» не удалось прочитать файлов: "+parts.badCount+".");
+      if(parts.note)notes.push("«"+f.name+"»: "+parts.note);
     }catch(e){notes.push("«"+f.name+"»: "+(e&&e.message||"ошибка"))}
   }
   if(notes.length)libMsg(notes.join(" "));else if(!/длиннее|нет текста/.test($("libMsg").textContent))libMsg("");

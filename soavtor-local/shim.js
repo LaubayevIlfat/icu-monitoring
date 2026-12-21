@@ -74,6 +74,11 @@
   };
 
   window.SOAVTOR_LOCAL = {
+    djvu: async function (file) {
+      var resp;
+      try { resp = await fetch("/api/djvu", { method: "POST", body: file }); } catch (e) { return { error: "network", message: "нет связи с локальным сервером" }; }
+      try { return await resp.json(); } catch (e) { return { error: "bad_response", message: "сервер вернул непонятный ответ" }; }
+    },
     unpack: async function (file, password) {
       var resp;
       try {

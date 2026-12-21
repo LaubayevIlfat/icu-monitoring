@@ -37,7 +37,8 @@ MODELS = {
 PAGE = os.path.join(HERE, "page.html")
 LOCK = threading.Lock()
 STATS = {"requests": 0, "in_bytes": 0, "out_chars": 0}
-OK_EXT = (".txt", ".md", ".docx", ".fb2", ".epub", ".pdf", ".zip")
+OK_EXT = (".txt", ".md", ".docx", ".fb2", ".epub", ".pdf", ".zip", ".djvu", ".djv")
+MAX_OCR_SEC = int(os.environ.get("MAX_OCR_SEC", "3600"))
 
 
 def write_env_key(key):
@@ -138,6 +139,94 @@ def unpack(data, filename, password):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------- DjVu ----------
+def find_tool(names, extra=()):
+    for n in names:
+        p = shutil.which(n)
+        if p:
+            return p
+    for p in extra:
+        if os.path.exists(p):
+            return p
+    return None
+
+
+PF = [r"C:\Program Files", r"C:\Program Files (x86)"]
+DJVUTXT = find_tool(["djvutxt"], [d + r"\DjVuLibre\djvutxt.exe" for d in PF])
+DDJVU = find_tool(["ddjvu"], [d + r"\DjVuLibre\ddjvu.exe" for d in PF])
+DJVUSED = find_tool(["djvused"], [d + r"\DjVuLibre\djvused.exe" for d in PF])
+TESSERACT = find_tool(["tesseract"], [d + r"\Tesseract-OCR\tesseract.exe" for d in PF] + ["/opt/homebrew/bin/tesseract", "/usr/local/bin/tesseract"])
+
+
+def reflow(text):
+    """Склеивает строки в абзацы: перенос после предложения и короткой строки, реплики с тире начинаются с новой строки."""
+    import re
+    paras, cur, prev = [], "", ""
+    for page in text.split("\f"):
+        lines = [re.sub(r"\s+", " ", l).strip() for l in page.splitlines()]
+        lines = [l for l in lines if l and not re.fullmatch(r"\d{1,4}", l)]
+        mx = max([len(l) for l in lines] or [1])
+        for t in lines:
+            dash = bool(re.match(r"^[—–]\s?", t))
+            if cur and (dash or (re.search(r"[.!?…»”)]$", prev) and len(prev) < 0.7 * mx)):
+                paras.append(cur)
+                cur = ""
+            if not cur:
+                cur = t
+            elif re.search(r"[а-яa-z]-$", cur, re.I) and re.match(r"^[а-яa-z]", t, re.I):
+                cur = cur[:-1] + t
+            else:
+                cur += " " + t
+            prev = t
+    if cur:
+        paras.append(cur)
+    return "\n\n".join(paras)
+
+
+def read_djvu(data):
+    """Сначала берётся готовый текстовый слой (djvutxt). Если его нет, скан распознаётся программой Tesseract (долго)."""
+    if not DJVUTXT:
+        return {"error": "no_tool", "message": "Для DjVu нужна бесплатная программа DjVuLibre (djvu.sourceforge.net). Установите её и перезапустите программу."}
+    tmp = tempfile.mkdtemp(prefix="soavtor-")
+    try:
+        src = os.path.join(tmp, "in.djvu")
+        with open(src, "wb") as f:
+            f.write(data)
+        r = subprocess.run([DJVUTXT, src], capture_output=True, timeout=300)
+        text = r.stdout.decode("utf-8", "replace")
+        if len(text.replace("\f", "").strip()) >= 200:
+            return {"text": reflow(text), "ocr": False}
+        if not (DDJVU and DJVUSED and TESSERACT):
+            return {"error": "no_text", "message": "В файле DjVu нет текстового слоя (это скан). Для распознавания установите DjVuLibre и Tesseract OCR с русским языком (см. README.md), либо возьмите книгу в другом формате."}
+        langs = subprocess.run([TESSERACT, "--list-langs"], capture_output=True, text=True).stdout
+        lang = "rus+eng" if "rus" in langs and "eng" in langs else ("rus" if "rus" in langs else "")
+        if not lang:
+            return {"error": "no_lang", "message": "В Tesseract нет русского языка. Установите rus.traineddata (см. README.md)."}
+        n = int(subprocess.run([DJVUSED, "-e", "n", src], capture_output=True, text=True).stdout.strip() or 0)
+        t0, parts, done = time.time(), [], 0
+        sys.stderr.write("DjVu без текстового слоя: распознаю %d стр. (это долго)\n" % n)
+        for i in range(1, n + 1):
+            if time.time() - t0 > MAX_OCR_SEC:
+                break
+            img = os.path.join(tmp, "p%d.tif" % i)
+            subprocess.run([DDJVU, "-format=tiff", "-page=%d" % i, src, img], capture_output=True, timeout=300)
+            if os.path.exists(img):
+                o = subprocess.run([TESSERACT, img, "stdout", "-l", lang], capture_output=True, timeout=300)
+                parts.append(o.stdout.decode("utf-8", "replace"))
+                os.remove(img)
+            done = i
+            if i % 10 == 0 or i == n:
+                sys.stderr.write("  распознано %d из %d стр.\n" % (i, n))
+        res = {"text": reflow("\f".join(parts)), "ocr": True}
+        if done < n:
+            res["note"] = "Распознано %d из %d страниц: вышло время (MAX_OCR_SEC)." % (done, n)
+        if len(res["text"]) < 200:
+            return {"error": "no_text", "message": "Распознать текст не удалось."}
+        return res
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ---------- страница ----------
 def page_html():
     html = open(PAGE, encoding="utf-8").read()
@@ -217,6 +306,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.unpack_req()
         if self.path == "/api/key":
             return self.key_req()
+        if self.path == "/api/djvu":
+            return self.djvu_req()
         if self.path != "/api/sample":
             return self._send(404, "not found", "text/plain; charset=utf-8")
         self.sample_req()
@@ -256,6 +347,18 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             result["message"] += " Не удалось записать .env (%s): ключ действует до закрытия программы." % e
         self._send(200, json.dumps(result, ensure_ascii=False), "application/json; charset=utf-8")
+
+    def djvu_req(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        data = self.rfile.read(n)
+        try:
+            res = read_djvu(data)
+        except subprocess.TimeoutExpired:
+            res = {"error": "timeout", "message": "Чтение DjVu заняло слишком долго."}
+        except Exception as e:
+            res = {"error": "failed", "message": "Ошибка чтения DjVu: %s" % e}
+        sys.stderr.write("djvu: %d КБ, %s\n" % (len(data) // 1024, res.get("error") or ("распознано" if res.get("ocr") else "текстовый слой")))
+        self._send(200, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8")
 
     def unpack_req(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -344,6 +447,7 @@ def main():
     if not API_KEY:
         sys.stderr.write("ВНИМАНИЕ: ключ API не задан. Создайте файл .env со строкой ANTHROPIC_API_KEY=... (см. README.md)\n")
     sys.stderr.write("Распаковка .rar/.7z: %s\n" % (UNPACKER[1] if UNPACKER[1] else "НЕ НАЙДЕНА (установите 7-Zip с 7-zip.org)"))
+    sys.stderr.write("DjVu (текстовый слой): %s; распознавание сканов: %s\n" % (DJVUTXT or "НЕ НАЙДЕНО (DjVuLibre)", "есть" if (TESSERACT and DDJVU and DJVUSED) else "нет (нужны DjVuLibre и Tesseract)"))
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     sys.stderr.write("Страница: http://127.0.0.1:%d  (остановка: Ctrl+C)\nМодели: %s\n" % (PORT, MODELS))
     try:

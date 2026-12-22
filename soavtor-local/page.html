@@ -940,7 +940,11 @@ function renderLib(){
       confirmCat[b.id]=false;makeCat(b);
     },done>=total);
     btn("Сохранить в файл",function(){saveBooks([b])});
-    btn("Факты в канон",function(){canonFromText(b.name,b.chunks.join("\n\n"))});
+    btn("Скачать (.txt)",async function(){
+    if(!downloads){rvMsg("Сохранение файлов недоступно на этой странице.");return}
+    try{await downloads.save({filename:"razbor-"+s.name.replace(/[^\wа-яё-]+/gi,"_").slice(0,40)+".txt",data:reportText(s)})}catch(e){rvMsg("Не удалось сохранить файл.")}
+  });
+  btn("Факты в канон",function(){canonFromText(b.name,b.chunks.join("\n\n"))});
     btn("Разобрать",function(){analyzeWork(b.name,"book",b.chunks.join("\n\n"))});
     if(b.style)btn(shown[b.id]?"Скрыть карту":"Показать карту",function(){shown[b.id]=!shown[b.id];renderLib()});
     d.appendChild(nm);d.appendChild(meta);d.appendChild(acts);
@@ -1386,6 +1390,10 @@ function compileReport(s){
   var out="# Разбор «"+s.name+"»\n\n"+(rv.final||"(сквозной разбор ещё не готов)")+"\n\n---\n\n# Разбор по главам\n";
   rv.chs.forEach(function(c,i){if(rv.items[i])out+="\n## "+(i+1)+". "+c.title+"\n\n"+rv.items[i].md.replace(/^###\s/gm,"#### ")+"\n"});
   return out;
+}
+function reportText(s){
+  var t=compileReport(s).replace(/^#{1,6}\s+(.*)$/gm,function(_,h){return h.toUpperCase()===h?h:h}).replace(/\*\*([^*\n]+)\*\*/g,"$1").replace(/(^|[^*])\*([^*\n]+)\*/g,"$1$2").replace(/`([^`\n]+)`/g,"$1").replace(/^---+$/gm,"----------------------------------------").replace(/^(\s*)[-*]\s+/gm,"$1\u2022 ");
+  return "\ufeff"+t.replace(/\r?\n/g,"\r\n");
 }
 function openReport(s){
   var rv=s.holder.review;if(!rv)return;
